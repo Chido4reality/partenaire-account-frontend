@@ -42,6 +42,7 @@ const CHECKS = [
   ["proxy-middleware", "scripts/proxy-middleware-check.mjs", "book./pos. → prod API, staging/previews → staging; caller address headers dropped, edge address in x-stenamo-client-ip; secret from env; vercel.json in rewrites form"],
   // BAR MODE step 1: the switches, all OFF — menus unchanged, the Settings card only for owner + Pro Plus.
   ["bar-mode-step1", "scripts/bar-mode-step1-check.mjs", "BAR MODE step 1: menu/route/nav files identical to main, Settings +2 lines; card + its fetch only for owner on Pro Plus; ON lists real shops only"],
+  ["bar-mode-step2", "scripts/bar-mode-step2-check.mjs", "BAR MODE step 2: menu files = base + exactly the listed Bar entries; /bar/mine asked only on Pro Plus by owner/manager/cashier; bar page renders tables, tabs, duplicate-name hint, offline refusal"],
   ["photo-upload",  "scripts/photo-upload-check.mjs", "every product photo is re-encoded (JPEG, ≤1600 px, ~1 MB); nothing over the hard cap is sent; no upload sends the picked file as-is"],
   ["staff-deactivate-confirm", "scripts/staff-deactivate-confirm-check.mjs", "Settings → Staff asks before deactivating (same dialog as Accountant Log); a flip on either screen refreshes both staff lists"],
   ["query-invalidate", "scripts/query-invalidation-check.mjs", "LAUNCH-BATCH-2b: Inventory names its query keys (v5 array form refetched the whole app); the rest may only shrink"],
