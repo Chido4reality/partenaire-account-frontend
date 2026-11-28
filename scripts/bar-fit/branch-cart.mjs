@@ -69,6 +69,8 @@ function answer(path, q, st = {}) {
   if (st.orders && /^\/bar\/[^/]+\/orders\/summary$/.test(path)) return ok({ count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length,
     latest_at: st.orders.reduce((m, o) => (!m || o.created_at > m ? o.created_at : m), null) });
   if (st.orders && /^\/bar\/[^/]+\/orders$/.test(path)) return ok({ orders: st.orders, count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length });
+  // P20 (JOB 3 PHASE 2): the branch's finished products come from st.finished (marks change with the writes below)
+  if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) return ok(st.finished);
   if (path === "/bar/mine") return ok({ bars: st.bepFirst ? [{ id: BEP, name: "Bepanda" }, { id: BON, name: "Bonaberri" }] : [{ id: BON, name: "Bonaberri" }, { id: BEP, name: "Bepanda" }], can_setup: true, can_serve: true });
   if (path === "/shifts/current" && st.noShift && st.noShift.has(q.get("location_id"))) return ok(null);
   // GET /bar/tabs/:id = the BILL: served lines + the boss's answer (st.approval). Since 2026-11-23 a tab holds
@@ -136,7 +138,8 @@ async function session(label, opts = {}) {
   }, { USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
   const st = { delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
-    tableTab: !!opts.tableTab, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null };
+    tableTab: !!opts.tableTab, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
+    finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null };
   await ctx.route((u) => u.hostname !== APP_HOST && !u.pathname.startsWith("/api/"), (route) => route.abort());
   await ctx.route((u) => u.pathname.startsWith("/api/"), async (route) => { try {
     const req = route.request(); const u = new URL(req.url()); const p = u.pathname.replace(/^\/api/, ""); if (process.env.BAR_CART_DEBUG && req.method() !== "GET") console.log("  REQ", req.method(), p, JSON.stringify(req.postDataJSON() || {}).slice(0, 160));
@@ -169,6 +172,12 @@ async function session(label, opts = {}) {
     else if (/^\/bar\/tabs\/[^/]+\/close$/.test(p)) { (st.closes = st.closes || []).push(p); a = ok({}); }
     else if (p === "/sales/bundled-approval-request") { (st.asks = st.asks || []).push(req.postDataJSON()); status = 202; a = { success: true, pending_approval: true, approval_id: "ap1", status: "pending" }; }
     else if (p === "/sales" || p === "/sales/ticket") { const body = req.postDataJSON(); st.sales.push(body); a = ok({ id: `sale${st.sales.length}`, sale_number: `S-${st.sales.length}`, total_amount: 0, status: "completed" }); }
+    // P20: mark / restore change the branch's finished list, as on the server
+    else if (st.finished && /^\/bar\/[^/]+\/finished$/.test(p)) { const body = req.postDataJSON() || {}; (st.finWrites = st.finWrites || []).push({ p, body });
+      if (!st.finished.manual.some((m) => m.product_id === body.product_id)) st.finished.manual.push({ product_id: body.product_id, set_by_name: "Boss Dozie", set_at: new Date().toISOString() });
+      status = 201; a = ok({ product_id: body.product_id }); }
+    else if (st.finished && /^\/bar\/[^/]+\/finished\/[^/]+\/restore$/.test(p)) { (st.finWrites = st.finWrites || []).push({ p, body: null });
+      const pid = p.split("/")[4]; st.finished.manual = st.finished.manual.filter((m) => m.product_id !== pid); a = ok({ product_id: pid }); }
     else if (p === "/held-carts") { st.holds.push(req.postDataJSON()); a = ok({ id: "h1", hold_ref: "H-1" }); }
     else a = ok({});
     try { await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(a) }); } catch { /* page moved on */ }
@@ -802,6 +811,79 @@ try {
       check("P18t tap T3 → ONE PATCH /bar/tables/t3 { is_vip: true }", p.length === 1 && p[0].p === "/bar/tables/t3" && p[0].body.is_vip === true, JSON.stringify(p));
     }
     check(`${P18} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+
+  for (const P20 of ["P20M", "P20O", "P20F"]) if (want(P20) || want("P20")) {
+    // P20 — JOB 3 PHASE 2 "FINISHED TODAY" (Peter 2026-11-28), the Home quick-sell grid at Bonaberri:
+    //   P20M Water has no stock (server) → grey "Finished today", a tap opens its card (no "Order anyway" without the
+    //        oversell permission) and adds NOTHING; long-press Castel → ONE POST …/finished, grey at once, Undo toast,
+    //        no Castel in the cart; Undo → ONE restore; ⋯ on Guinness → "Finished today" → grey; tap → "Back on the menu"
+    //   P20O with the permission: Castel marked by Ada → its card names Ada + the time; "Order anyway" adds it
+    //   P20F the same words in French
+    const fin = P20 === "P20O" ? { ready: true, can_order: true, manual: [{ product_id: "bon1", set_by_name: "Ada", set_at: "2026-11-28T13:02:00Z" }], stock: [] }
+      : { ready: true, can_order: false, manual: [], stock: ["bon4"] };
+    const { ctx, page, st, errs } = await session(`${P20} Finished today — ${{ P20M: "mark / undo / ⋯ / restore, no permission", P20O: "order anyway (permission)", P20F: "French" }[P20]}`,
+      { finished: fin, slowWrites: 400, lang: P20 === "P20F" ? "fr" : "en" });
+    await settle(page, BON, 600);
+    const box = (name) => page.locator(".bar-box", { hasText: name }).first();
+    const finOf = (name) => box(name).getAttribute("data-finished");
+    const cartHas = (name) => page.evaluate((n) => { const c = document.querySelector(".bar-cart"); return !!c && c.innerText.includes(n); }, name);
+    const finWrites = () => (st.finWrites || []).map((x) => x.p + (x.body && x.body.product_id ? `:${x.body.product_id}` : ""));
+    await page.waitForFunction(() => document.querySelector('.bar-box[data-finished]') || document.querySelector(".bar-box"), null, { timeout: 15000 });
+    await page.waitForTimeout(800);
+
+    if (P20 === "P20M") {
+      const w = (await box("Bon Water").innerText()).replace(/\s+/g, " ");
+      const look = await box("Bon Water").evaluate((b) => getComputedStyle(b).filter);
+      check("P20a no stock (server) → Water grey + \"Finished today\" instead of the price", (await finOf("Bon Water")) === "stock" && /Finished today/.test(w) && !/FCFA/.test(w) && /grayscale/.test(look), `${w} | ${look}`);
+      await box("Bon Water").click(); await page.waitForTimeout(300);
+      const card = page.locator(".bar-fin-card");
+      const ct = (await card.innerText()).replace(/\s+/g, " ");
+      check("P20b tap the grey Water → its card (no stock left; ask the boss) — no \"Order anyway\" without the permission", /no stock left/.test(ct) && /ask the boss/.test(ct) && !/Order anyway/.test(ct), ct);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+      check("P20c …Esc closes it and NOTHING was added to the cart", (await card.count()) === 0 && !(await cartHas("Bon Water")));
+      const b = await box("Bon Castel").boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up();
+      await page.waitForTimeout(150);
+      const atOnce = await finOf("Bon Castel");
+      const toast = page.locator(".bar-undo-toast");
+      const tt = (await toast.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("P20d long-press Castel → grey at once + toast \"Bon Castel — finished today · Undo\"", atOnce === "manual" && /Bon Castel — finished today/.test(tt) && /Undo/.test(tt), `${atOnce} | ${tt}`);
+      await page.waitForTimeout(700);
+      check("P20e …ONE POST /bar/BON/finished { product_id: bon1 }; Castel NOT added to the cart (the press is not a tap)",
+        JSON.stringify(finWrites()) === JSON.stringify([`/bar/${BON}/finished:bon1`]) && !(await cartHas("Bon Castel")), JSON.stringify(finWrites()));
+      await toast.getByRole("button", { name: "Undo" }).click(); await page.waitForTimeout(900);
+      check("P20f Undo → ONE POST …/finished/bon1/restore; Castel back to normal (price shown)", finWrites()[1] === `/bar/${BON}/finished/bon1/restore` && finWrites().length === 2
+        && (await finOf("Bon Castel")) === null && /FCFA/.test(await box("Bon Castel").innerText()), JSON.stringify(finWrites()));
+      await page.locator(".bar-box-cell", { hasText: "Bon Guinness" }).locator(".bar-box-more").click(); await page.waitForTimeout(200);
+      await page.locator(".bar-fin-card").getByRole("button", { name: /Finished today/ }).click(); await page.waitForTimeout(900);
+      check("P20g the visible ⋯ → \"Finished today\" → Guinness grey; ONE more POST", (await finOf("Bon Guinness")) === "manual" && finWrites()[2] === `/bar/${BON}/finished:bon2`, JSON.stringify(finWrites()));
+      await page.waitForTimeout(5200);   // the toast's 5 s go by
+      await box("Bon Guinness").click(); await page.waitForTimeout(300);
+      const gt = (await page.locator(".bar-fin-card").innerText()).replace(/\s+/g, " ");
+      check("P20h tap the grey Guinness → \"marked by Boss Dozie\", next shift, \"Back on the menu\"", /marked by Boss Dozie/.test(gt) && /next shift/.test(gt) && /Back on the menu/.test(gt) && !(await cartHas("Bon Guinness")), gt);
+      await page.locator(".bar-fin-card").getByRole("button", { name: /Back on the menu/ }).click(); await page.waitForTimeout(900);
+      check("P20i Back on the menu → ONE restore; Guinness normal; a tap now adds it", finWrites()[3] === `/bar/${BON}/finished/bon2/restore` && finWrites().length === 4
+        && (await finOf("Bon Guinness")) === null, JSON.stringify(finWrites()));
+      await box("Bon Guinness").click(); await page.waitForTimeout(500);
+      check("P20j …and the normal tap still sells (Guinness in the cart)", await cartHas("Bon Guinness"));
+    }
+    if (P20 === "P20O") {
+      check("P20k marked by Ada (server) → Castel grey", (await finOf("Bon Castel")) === "manual");
+      await box("Bon Castel").click(); await page.waitForTimeout(300);
+      const ct = (await page.locator(".bar-fin-card").innerText()).replace(/\s+/g, " ");
+      check("P20l its card: \"marked by Ada · 14:02\" (shop time) + \"Order anyway\" (oversell permission)", /marked by Ada · 14:02/.test(ct) && /Order anyway/.test(ct) && !/ask the boss/.test(ct), ct);
+      await page.locator(".bar-fin-card").getByRole("button", { name: "Order anyway" }).click(); await page.waitForTimeout(600);
+      check("P20m Order anyway → Castel in the cart; no finished write", (await cartHas("Bon Castel")) && finWrites().length === 0, JSON.stringify(finWrites()));
+    }
+    if (P20 === "P20F") {
+      const w = (await box("Bon Water").innerText()).replace(/\s+/g, " ");
+      await box("Bon Water").click(); await page.waitForTimeout(300);
+      const ct = (await page.locator(".bar-fin-card").innerText()).replace(/\s+/g, " ");
+      check("P20n FR: \"Fini aujourd'hui\" on the box; card \"plus de stock\" + \"demandez au patron\"", /Fini aujourd'hui/.test(w) && /plus de stock/.test(ct) && /demandez au patron/.test(ct), `${w} | ${ct}`);
+    }
+    check(`${P20} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }
 

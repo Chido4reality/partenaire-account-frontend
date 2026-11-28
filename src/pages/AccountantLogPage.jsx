@@ -958,6 +958,8 @@ const ACTION_TEXT = {
   credit_extended_in_sale:          { en: "Gave credit in a sale",       fr: "Crédit accordé dans une vente",  money: true },
   offline_sale_recorded_over_rules: { en: "Offline sale to review",      fr: "Vente hors ligne à vérifier",   money: true },
   transfer_items_edited:            { en: "Changed a transfer",          fr: "Transfert modifié" },
+  bar_item_finished:                { en: "Marked a product finished today", fr: "Produit signalé fini aujourd'hui" },
+  bar_item_restored:                { en: "Put a product back on the menu",  fr: "Produit remis au menu" },
   late_money_filed:                 { en: "Late money filed",            fr: "Argent arrivé en retard",       money: true },
   virtual_store_created:            { en: "Created a virtual store",     fr: "Magasin virtuel créé" },        // WAREHOUSE MODE
 };
@@ -1124,6 +1126,13 @@ function actionText(a, en, nd, money) {
     case "transfer_items_edited":
     case "late_money_filed":
       return phase1ActionText(a, en, d, m);
+    // BAR FINISHED TODAY (JOB 3 PHASE 2): "marked Castel finished today at Bonaberri" / "put Castel back on the menu"
+    case "bar_item_finished":
+      return en ? `marked ${d.product_name || "a product"} finished today${d.location_name ? ` at ${d.location_name}` : ""}`
+        : `a signalé ${d.product_name || "un produit"} fini aujourd'hui${d.location_name ? ` à ${d.location_name}` : ""}`;
+    case "bar_item_restored":
+      return en ? `put ${d.product_name || "a product"} back on the menu${d.location_name ? ` at ${d.location_name}` : ""}`
+        : `a remis ${d.product_name || "un produit"} au menu${d.location_name ? ` à ${d.location_name}` : ""}`;
     // WAREHOUSE MODE: logged for every creator, the owner included.
     case "virtual_store_created":
       return en ? `created virtual store ${d.name || ""}`.trim() : `a créé le magasin virtuel ${d.name || ""}`.trim();
