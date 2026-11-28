@@ -70,7 +70,8 @@ function answer(path, q, st = {}) {
     latest_at: st.orders.reduce((m, o) => (!m || o.created_at > m ? o.created_at : m), null) });
   if (st.orders && /^\/bar\/[^/]+\/orders$/.test(path)) return ok({ orders: st.orders, count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length });
   // P20 (JOB 3 PHASE 2): the branch's finished products come from st.finished (marks change with the writes below)
-  if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) return ok(st.finished);
+  if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) { const ids = [...new Set([...st.finished.manual.map((m) => m.product_id), ...st.finished.stock])];
+    return ok({ ...st.finished, products: ids.map((id) => ALL.find((p) => p.id === id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, name_en: null })) }); }
   if (path === "/bar/mine") return ok({ bars: st.bepFirst ? [{ id: BEP, name: "Bepanda" }, { id: BON, name: "Bonaberri" }] : [{ id: BON, name: "Bonaberri" }, { id: BEP, name: "Bepanda" }], can_setup: true, can_serve: true });
   if (path === "/shifts/current" && st.noShift && st.noShift.has(q.get("location_id"))) return ok(null);
   // GET /bar/tabs/:id = the BILL: served lines + the boss's answer (st.approval). Since 2026-11-23 a tab holds
@@ -821,7 +822,7 @@ try {
     //        no Castel in the cart; Undo → ONE restore; ⋯ on Guinness → "Finished today" → grey; tap → "Back on the menu"
     //   P20O with the permission: Castel marked by Ada → its card names Ada + the time; "Order anyway" adds it
     //   P20F the same words in French
-    const fin = P20 === "P20O" ? { ready: true, can_order: true, manual: [{ product_id: "bon1", set_by_name: "Ada", set_at: "2026-11-28T13:02:00Z" }], stock: [] }
+    const fin = P20 === "P20O" ? { ready: true, can_order: true, manual: [{ product_id: "bon1", set_by_name: "Ada", set_at: "2026-11-28T13:02:00Z" }], stock: ["bon4"] }
       : { ready: true, can_order: false, manual: [], stock: ["bon4"] };
     const { ctx, page, st, errs } = await session(`${P20} Finished today — ${{ P20M: "mark / undo / ⋯ / restore, no permission", P20O: "order anyway (permission)", P20F: "French" }[P20]}`,
       { finished: fin, slowWrites: 400, lang: P20 === "P20F" ? "fr" : "en" });
@@ -840,7 +841,9 @@ try {
       await box("Bon Water").click(); await page.waitForTimeout(300);
       const card = page.locator(".bar-fin-card");
       const ct = (await card.innerText()).replace(/\s+/g, " ");
-      check("P20b tap the grey Water → its card (no stock left; ask the boss) — no \"Order anyway\" without the permission", /no stock left/.test(ct) && /ask the boss/.test(ct) && !/Order anyway/.test(ct), ct);
+      const btns = await card.locator("button").allInnerTexts();
+      check("P20b tap the grey Water → its card: \"No stock left … comes back when stock arrives\", ask the boss; buttons = Close ONLY (no \"Finished today\", no \"Order anyway\")",
+        /No stock left/.test(ct) && /comes back by itself when stock arrives/.test(ct) && /ask the boss/.test(ct) && JSON.stringify(btns.map((b) => b.trim())) === JSON.stringify(["Close"]), JSON.stringify({ ct, btns }));
       await page.keyboard.press("Escape"); await page.waitForTimeout(200);
       check("P20c …Esc closes it and NOTHING was added to the cart", (await card.count()) === 0 && !(await cartHas("Bon Water")));
       const b = await box("Bon Castel").boundingBox();
@@ -876,14 +879,92 @@ try {
       check("P20l its card: \"marked by Ada · 14:02\" (shop time) + \"Order anyway\" (oversell permission)", /marked by Ada · 14:02/.test(ct) && /Order anyway/.test(ct) && !/ask the boss/.test(ct), ct);
       await page.locator(".bar-fin-card").getByRole("button", { name: "Order anyway" }).click(); await page.waitForTimeout(600);
       check("P20m Order anyway → Castel in the cart; no finished write", (await cartHas("Bon Castel")) && finWrites().length === 0, JSON.stringify(finWrites()));
+      await box("Bon Water").click(); await page.waitForTimeout(300);
+      const wb = (await page.locator(".bar-fin-card button").allInnerTexts()).map((b) => b.trim());
+      check("P20o the owner's NO-STOCK card: \"Order anyway\" + \"Close\" only (no yellow \"Finished today\")", JSON.stringify(wb) === JSON.stringify(["Order anyway", "Close"]), JSON.stringify(wb));
     }
     if (P20 === "P20F") {
       const w = (await box("Bon Water").innerText()).replace(/\s+/g, " ");
       await box("Bon Water").click(); await page.waitForTimeout(300);
       const ct = (await page.locator(".bar-fin-card").innerText()).replace(/\s+/g, " ");
-      check("P20n FR: \"Fini aujourd'hui\" on the box; card \"plus de stock\" + \"demandez au patron\"", /Fini aujourd'hui/.test(w) && /plus de stock/.test(ct) && /demandez au patron/.test(ct), `${w} | ${ct}`);
+      const fb = (await page.locator(".bar-fin-card button").allInnerTexts()).map((b) => b.trim());
+      check("P20n FR: \"Fini aujourd'hui\" on the box; card \"Plus de stock … revient tout seul\" + \"demandez au patron\"; only \"Fermer\"", /Fini aujourd'hui/.test(w) && /Plus de stock/.test(ct)
+        && /revient tout seul/.test(ct) && /demandez au patron/.test(ct) && JSON.stringify(fb) === JSON.stringify(["Fermer"]), `${w} | ${ct} | ${JSON.stringify(fb)}`);
     }
     check(`${P20} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+
+
+  for (const P21 of ["P21A", "P21T", "P21L"]) if (want(P21) || want("P21")) {
+    // P21 — Phase 2 extras (Peter 2026-11-28):
+    //   P21A Home "All items" (the POS rows): Water (no stock) grey + "Finished today", a tap → its card, nothing added;
+    //        long-press the Castel ROW → ONE mark, grey; ⋯ on the Guinness row → its card → "Finished today" → grey
+    //   P21T a table's "All items" search: the same grey + "Finished today", the ⋯, a grey one tapped → card, no draft line
+    //   P21L header "⛔ Finished today (2)" → a dropdown: Castel "marked by Ada · 14:02" + "Back on the menu" (ONE restore,
+    //        count → 1), Water "No stock — comes back when stock arrives" (no button); Esc closes it
+    const fin = P21 === "P21L" ? { ready: true, can_order: false, manual: [{ product_id: "bon1", set_by_name: "Ada", set_at: "2026-11-28T13:02:00Z" }], stock: ["bon4"] }
+      : { ready: true, can_order: false, manual: [], stock: ["bon4"] };
+    const { ctx, page, st, errs } = await session(`${P21} Finished today — ${{ P21A: "Home All items rows", P21T: "table All items search", P21L: "header list" }[P21]}`,
+      { finished: fin, slowWrites: 400, tableTab: P21 === "P21T" });
+    await settle(page, BON, 600);
+    const finWrites = () => (st.finWrites || []).map((x) => x.p + (x.body && x.body.product_id ? `:${x.body.product_id}` : ""));
+    const cartHas = (name) => page.evaluate((n) => { const c = document.querySelector(".bar-cart"); return !!c && c.innerText.includes(n); }, name);
+    const longPress = async (loc) => { const b = await loc.boundingBox(); await page.mouse.move(b.x + 20, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up(); await page.waitForTimeout(150); };
+    if (P21 === "P21A") {
+      await page.getByRole("button", { name: /^All items$/ }).first().click();
+      const search = page.getByPlaceholder(/Search by name/);
+      await search.waitFor({ timeout: 15000 }); await search.fill("Bon"); await page.waitForTimeout(800);
+      const row = (name) => page.locator('[data-product]:not(.bar-box):not(button)', { hasText: name }).first();
+      const wt = (await row("Bon Water").innerText()).replace(/\s+/g, " ");
+      check("P21a Home All items: Water row grey + \"Finished today\" instead of its price", (await row("Bon Water").getAttribute("data-finished")) === "stock" && /Finished today/.test(wt) && !/FCFA/.test(wt), wt);
+      await row("Bon Water").click(); await page.waitForTimeout(300);
+      const ct = (await page.locator(".bar-fin-card").innerText()).replace(/\s+/g, " ");
+      await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+      check("P21b …tap → its card (no stock, ask the boss); nothing added", /No stock left/.test(ct) && /ask the boss/.test(ct) && !(await cartHas("Bon Water")), ct);
+      await longPress(row("Bon Castel")); await page.waitForTimeout(700);
+      check("P21c long-press the Castel ROW → ONE mark, grey; not added", JSON.stringify(finWrites()) === JSON.stringify([`/bar/${BON}/finished:bon1`])
+        && (await row("Bon Castel").getAttribute("data-finished")) === "manual" && !(await cartHas("Bon Castel")), JSON.stringify(finWrites()));
+      await row("Bon Guinness").locator(".bar-row-more").click(); await page.waitForTimeout(200);
+      await page.locator(".bar-fin-card").getByRole("button", { name: /Finished today/ }).click(); await page.waitForTimeout(900);
+      check("P21d ⋯ on the Guinness row → \"Finished today\" → grey; ONE more mark", finWrites()[1] === `/bar/${BON}/finished:bon2` && (await row("Bon Guinness").getAttribute("data-finished")) === "manual", JSON.stringify(finWrites()));
+      await row("Bon Coca").click(); await page.waitForTimeout(500);
+      check("P21e an unfinished row still adds on a tap (Coca in the cart)", await cartHas("Bon Coca"));
+    }
+    if (P21 === "P21T") {
+      await page.locator(".bar-pill", { hasText: "T1" }).first().click();
+      await page.getByRole("button", { name: /^All items$/ }).first().click();
+      const search = page.getByPlaceholder(/Find a product/);
+      await search.waitFor({ timeout: 15000 }); await search.fill("Bon"); await page.waitForTimeout(1000);
+      const tb = (name) => page.locator("button[data-product]:not(.bar-box)", { hasText: name }).first();
+      const wt = (await tb("Bon Water").innerText()).replace(/\s+/g, " ");
+      check("P21f table All items: Water grey + \"Finished today\"; ⋯ next to each result", (await tb("Bon Water").getAttribute("data-finished")) === "stock" && /Finished today/.test(wt)
+        && (await page.locator(".bar-row-more").count()) >= 2, wt);
+      await tb("Bon Water").click(); await page.waitForTimeout(300);
+      const btns = (await page.locator(".bar-fin-card button").allInnerTexts()).map((b) => b.trim());
+      await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+      const draftHas = await page.evaluate(() => { const c = document.querySelector(".bar-side-card"); return !!c && /Bon Water/.test(c.innerText); });
+      check("P21g …tap → the card (Close only — no permission); no Water line in the round", JSON.stringify(btns) === JSON.stringify(["Close"]) && !draftHas, JSON.stringify({ btns, draftHas }));
+    }
+    if (P21 === "P21L") {
+      const fb = page.locator("#bar-finished-btn");
+      await page.waitForFunction(() => { const b = document.querySelector("#bar-finished-btn"); return b && b.getAttribute("data-count") === "2"; }, null, { timeout: 20000 }).catch(() => {});
+      check("P21h header \"⛔ Finished today (2)\"", (await fb.getAttribute("data-count")) === "2" && /Finished today/.test(await fb.innerText()), await fb.innerText());
+      const before = await page.locator(".bar-row").boundingBox();
+      await fb.click(); await page.locator("#bar-finished-pop .bar-finished-row").first().waitFor({ timeout: 15000 });
+      const rows = (await page.locator("#bar-finished-pop .bar-finished-row").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+      const pos = await page.locator("#bar-finished-pop").evaluate((e) => getComputedStyle(e).position);
+      const after = await page.locator(".bar-row").boundingBox();
+      check("P21i the dropdown (fixed, page does not move): Castel \"marked by Ada · 14:02\" + Back on the menu; Water \"No stock — comes back when stock arrives\" (no button)",
+        pos === "fixed" && Math.abs(before.y - after.y) < 1 && rows.length === 2 && /^Bon Castel marked by Ada · 14:02 ↩ Back on the menu$/.test(rows[0])
+        && /^Bon Water No stock — comes back when stock arrives$/.test(rows[1]), JSON.stringify(rows));
+      await page.locator('#bar-finished-pop [data-kind="manual"] button').click(); await page.waitForTimeout(1200);
+      check("P21j Back on the menu → ONE restore; count 1; Castel no longer grey", JSON.stringify(finWrites()) === JSON.stringify([`/bar/${BON}/finished/bon1/restore`])
+        && (await fb.getAttribute("data-count")) === "1" && (await page.locator(".bar-box", { hasText: "Bon Castel" }).first().getAttribute("data-finished")) === null, JSON.stringify(finWrites()));
+      await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+      check("P21k Esc closes the dropdown", (await page.locator("#bar-finished-pop").count()) === 0);
+    }
+    check(`${P21} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }
 
