@@ -43,7 +43,8 @@ import { HOME, barViewReducer, currentTabId, tabBelongsToBar, draftKey } from ".
 import TabMoney, { tabMoneyLine } from "../components/bar/TabMoney";   // step 1.0: Ordered / Paid / Balance due
 import { OpenShiftModal, CloseShiftModal } from "../components/common/ShiftWidgets";
 import ShiftAgeWarning from "../components/bar/ShiftAgeWarning";   // shift open > 24 h (warning only)
-import OrdersPanel, { OrdersButton } from "../components/bar/OrdersPanel";   // JOB 3 PHASE 1: Orders + live badge + details
+import OrdersPanel, { OrdersButton } from "../components/bar/OrdersPanel";
+import { useFinishedKit, FinishedButton, FinishedPanel } from "../components/bar/Finished";   // JOB 3 PHASE 2: Finished today   // JOB 3 PHASE 1: Orders + live badge + details
 import PaymentEventReceipt from "../components/common/PaymentEventReceipt";   // PRINT BILL: the existing receipt, NOT PAID
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
@@ -131,11 +132,15 @@ export default function BarPage() {
     refetchInterval: 20000, refetchOnWindowFocus: true,
   });
   const F = floor.data;
+  // FINISHED TODAY: ONE kit for the whole bar screen (grid, All items, the header list share its card + Undo toast)
+  const kit = useFinishedKit({ lang, barId, isOnline });
+  const [finOpen, setFinOpen] = useState(false);
+  const closeFin = useCallback(() => setFinOpen(false), []);
   // BAR OPENS ON THE FLOOR (Peter 2026-11-28): Bar Mode re-opened from the menu → Home + floor, no bill, no panel;
   // the POS gets payResetKey and leaves its payment step. (A reload / branch switch / return mounts fresh anyway.)
   useEffect(() => {
     if (!openSeq) return;
-    dispatch({ type: "home" }); setBillTab(null); setCounterOpen(false); setOrdersOpen(false); setSetup(false); setShowAll(false); setMsg(null);
+    dispatch({ type: "home" }); setBillTab(null); setCounterOpen(false); setOrdersOpen(false); setFinOpen(false); setSetup(false); setShowAll(false); setMsg(null);
   }, [openSeq]);
   useEffect(() => { if (F) dispatch({ type: "floor", barId, floor: F }); }, [F, barId]);
 
@@ -199,7 +204,7 @@ export default function BarPage() {
   if (mine.isError) return <div style={{ padding: 20 }}>{L(lang, "Could not load the bar. Check the connection.", "Impossible de charger le bar. Vérifiez la connexion.")}</div>;
   if (!bars.length) return <div style={{ padding: 20 }}>{L(lang, "No bar is set up for you.", "Aucun bar n'est configuré pour vous.")}</div>;
 
-  const switchBranch = (id) => { dispatch({ type: "branch", barId: id }); setMsg(null); setShowAll(false); setCounterOpen(false); setOrdersOpen(false); setSetup(false); setBillTab(null); };
+  const switchBranch = (id) => { dispatch({ type: "branch", barId: id }); setMsg(null); setShowAll(false); setCounterOpen(false); setOrdersOpen(false); setFinOpen(false); setSetup(false); setBillTab(null); };
   const goHome = () => { dispatch({ type: "home" }); setShowAll(false); setBillTab(null); };
   const tabId = currentTabId(v, F);
   const selTable = v.view === "table" ? tables.find((t) => t.id === v.tableId) : null;
@@ -236,7 +241,8 @@ export default function BarPage() {
             </select>
           : <span className="bar-select" style={{ cursor: "default" }}>{bars[0].name}</span>}
         <div className="bar-top-right">
-          <OrdersButton lang={lang} barId={barId} open={ordersOpen} onToggle={() => { setOrdersOpen((x) => !x); setCounterOpen(false); setSetup(false); }} />
+          <OrdersButton lang={lang} barId={barId} open={ordersOpen} onToggle={() => { setOrdersOpen((x) => !x); setFinOpen(false); setCounterOpen(false); setSetup(false); }} />
+          <FinishedButton lang={lang} kit={kit} open={finOpen} onToggle={() => { setFinOpen((x) => !x); setOrdersOpen(false); setCounterOpen(false); setSetup(false); }} />
           <button type="button" className="bar-outline-btn is-accent" aria-pressed={counterOpen} aria-label={L(lang, "Counter tabs", "Notes au comptoir")} onClick={() => { setCounterOpen((x) => !x); setSetup(false); setOrdersOpen(false); }}>
             <span className="bar-lbl-long">{L(lang, "Counter tabs", "Notes au comptoir")}</span>
             <span className="bar-lbl-short" aria-hidden="true">{L(lang, "Tabs", "Notes")}</span>{/* BAR FIT: phone = short labels, one header line */}
@@ -259,6 +265,8 @@ export default function BarPage() {
       {floor.isError && <div className="bar-msg" style={{ borderColor: "#ef4444", color: "#fca5a5" }}>{errText(lang, floor.error)}</div>}
       {setup && canSetup && <div className="bar-panel"><SetupPanel lang={lang} barId={barId} zones={zones} tables={tables} busy={busy} act={actL} patch={patch} /></div>}
       {/* ORDERS: a popover under its button (fixed — never pushes the page), like the notifications panel */}
+      {finOpen && <FinishedPanel key={barId} lang={lang} kit={kit} onClose={closeFin} />}
+      {kit.layer}
       {ordersOpen && <OrdersPanel key={barId} lang={lang} barId={barId} canServe={canServe} isOnline={isOnline} fmt={fmt} onChanged={refresh}
         onClose={closeOrders}
         onOpenTab={(o) => { setOrdersOpen(false); setBillTab(null); setShowAll(false); setMsg(null);
@@ -284,9 +292,10 @@ export default function BarPage() {
           <POSPage key={barId} embed={{
             locationId: barId,
             payResetKey: openSeq,
+            finished: kit,   // the POS "All items" rows: grey + ⋯ / long-press, the same card (Home → addToCart)
             showAll,
             renderLeft: ({ addToCart, products, cart, fmt: pfmt, priceOf }) => (
-              <QuickGrid key={`${barId}:home`} lang={lang} barId={barId} products={products} busy={cart.length > 0}
+              <QuickGrid key={`${barId}:home`} lang={lang} barId={barId} products={products} busy={cart.length > 0} kit={kit}
                 onTap={(p) => addToCart(p, 1, true)} priceText={(p) => pfmt(priceOf(p))}
                 allOpen={showAll} onAll={() => setShowAll((x) => !x)} />
             ),
@@ -297,7 +306,7 @@ export default function BarPage() {
           <TableSide key={`${barId}:${tabId || v.tableId || v.tabId}`} lang={lang} barId={barId} userId={userId} tabId={tabId}
             table={selTable} title={title} products={tabProducts.data || []} fmt={fmt} showAll={showAll} setShowAll={setShowAll}
             canServe={canServe} isOnline={isOnline} busy={busy} act={actL} onBill={openBill} shift={shift} onChanged={refresh}
-            onWrongBranch={goHome} />
+            onWrongBranch={goHome} kit={kit} />
         </div>
       )}
       {role === "cashier" && v.view !== HOME && <div style={{ fontSize: 12, opacity: 0.6, padding: "0 16px 10px" }}>{L(lang, "Taking payment needs a shift open at this bar.", "Encaisser demande un shift ouvert dans ce bar.")}</div>}
@@ -507,7 +516,7 @@ export function CounterTabsPanel({ lang, barId, named, busy, act, onBill, shift,
 // draft can never become a second round; any edit to the draft takes a new key). Prices are the
 // server's. Serve: the WHOLE round, only for a person the owner allowed (can_serve). Cancel: only
 // while the round is still waiting. Online only, like every tab action.
-export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch }) {
+export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch, kit = null }) {
   const qc = useQueryClient();
   const [note, setNote] = useState(null);          // { ok, text }
   const [search, setSearch] = useState("");
@@ -559,7 +568,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
   return (
     <>
       <div className="bar-left">
-        <QuickGrid key={`${barId}:${tabId || "free"}`} lang={lang} barId={barId} products={products} busy={draft.length > 0}
+        <QuickGrid key={`${barId}:${tabId || "free"}`} lang={lang} barId={barId} products={products} busy={draft.length > 0} kit={kit}
           onTap={add} priceText={(p) => fmt(Number(p.sell_price) || 0)} allOpen={showAll} onAll={() => setShowAll((x) => !x)} />
         {showAll && (
           <div style={{ display: "grid", gap: 8 }}>
@@ -567,11 +576,19 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
               style={{ padding: 10, borderRadius: 10, background: "#0f1f3f", color: "#f8fafc", border: "1px solid rgba(148,163,184,.4)" }} />
             {term.length >= 2 && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {(found.data || []).slice(0, 12).map((p) => (
-                  <button key={p.id} style={{ ...btn, fontSize: 13, padding: "6px 10px" }} disabled={p.is_multipart === true || !isOpen}
-                    title={p.is_multipart ? L(lang, "Kits and shots: sell them in New Sale for now", "Ensembles et shots : vendez-les dans Nouvelle vente pour l'instant") : undefined}
-                    onClick={() => add(p)}>+ {(lang === "en" && p.name_en) || p.name} · {fmt(Number(p.sell_price) || 0)}</button>
-                ))}
+                {(found.data || []).slice(0, 12).map((p) => {
+                  const done = !!kit && kit.isFinished(p.id);
+                  return (
+                    <span key={p.id} style={{ display: "inline-flex", alignItems: "center" }}>
+                      <button className={done ? "bar-row-finished" : undefined} style={{ ...btn, fontSize: 13, padding: "6px 10px" }} disabled={p.is_multipart === true || !isOpen}
+                        data-product={p.id} data-finished={done ? (kit.isManual(p.id) ? "manual" : "stock") : undefined} {...(kit ? kit.press(p, add) : {})}
+                        title={p.is_multipart ? L(lang, "Kits and shots: sell them in New Sale for now", "Ensembles et shots : vendez-les dans Nouvelle vente pour l'instant") : undefined}
+                        onClick={() => { if (!kit || !kit.tap(p, add)) add(p); }}>
+                        {done ? "⛔" : "+"} {(lang === "en" && p.name_en) || p.name} · {done ? L(lang, "Finished today", "Fini aujourd'hui") : fmt(Number(p.sell_price) || 0)}</button>
+                      {kit && kit.more(p, add, "bar-row-more")}
+                    </span>
+                  );
+                })}
                 {found.data && !found.data.length && <span style={{ fontSize: 13, opacity: 0.6 }}>{L(lang, "No product found.", "Aucun produit trouvé.")}</span>}
               </div>
             )}

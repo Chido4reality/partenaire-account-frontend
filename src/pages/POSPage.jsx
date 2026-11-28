@@ -3741,9 +3741,20 @@ export default function POSPage({ embed = null } = {}) {
                                   "#34d399";
                 const isFlashing = justAddedId === p.id;
                 const rowHeight = mobile ? 72 : 56;
+                // BAR FINISHED TODAY (JOB 3 PHASE 2): only in the bar (embed.finished = the bar's kit) — a finished product is
+                // grey with "Finished today" instead of its price; ⋯ / long-press marks it; a grey row tapped opens its card
+                // ("Order anyway" → the same addToCart). New Sale (no embed): this row is exactly what it was.
+                const finKit = embed && embed.finished ? embed.finished : null;
+                const finDone = !!finKit && finKit.isFinished(p.id);
+                const addOne = () => addToCart(p, 1, true);
                 return (
                   <motion.div key={p.id}
+                    {...(finKit ? finKit.press(p, addOne) : {})}
+                    data-product={finKit ? p.id : undefined}
+                    data-finished={finDone ? (finKit.isManual(p.id) ? "manual" : "stock") : undefined}
+                    className={finDone ? "bar-row-finished" : undefined}
                     onClick={() => {
+                      if (finKit && finKit.tap(p, addOne)) return;
                       tapHaptic("light");
                       addToCart(p, 1, true); // keep the results list open for fast multi-add
                       setJustAddedId(p.id);
@@ -3765,6 +3776,9 @@ export default function POSPage({ embed = null } = {}) {
                         )}
                       </div>
                     </div>
+                    {finDone ? (
+                      <span className="bar-box-fin" style={{ flexShrink: 0 }}>{lang === "en" ? "Finished today" : "Fini aujourd'hui"}</span>
+                    ) : (
                     <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: mobile ? 6 : 2 }}>
                       <div style={{ fontWeight: 700, color: "var(--brand-light)", fontSize: mobile ? 15 : 14 }}>
                         {fmt(priceForTier(p, tierForCustomer(customer)))}
@@ -3783,6 +3797,8 @@ export default function POSPage({ embed = null } = {}) {
                         <div style={{ fontSize: 10, color: "var(--text-muted)" }}>/{unitLabel(p.unit)}</div>
                       )}
                     </div>
+                    )}
+                    {finKit && finKit.more(p, addOne, "bar-row-more")}
                   </motion.div>
                 );
               })}
