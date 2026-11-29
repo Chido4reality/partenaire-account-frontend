@@ -84,16 +84,17 @@ function answer(path, q, st = {}) {
   const tb = path.match(/^\/bar\/tabs\/([^/]+)$/); if (tb) { (st.tabReads = st.tabReads || []).push(tb[1]);
     const named = Object.values(st.named || {}).flat().find((t) => t.id === tb[1]) || {};
     return ok({ id: tb[1], name: named.name || null, status: (st.tabTrue || {})[tb[1]] || "closed", location_id: BON, sale_id: null, pa_sales: null,
-      bill_lines: (st.emptyTabs || []).includes(tb[1]) ? [] : [{ product_id: "bon2", quantity: 1, unit_price: 1500, name: "Bon Guinness", price_tier: "walk_in" }],
+      bill_lines: (st.emptyTabs || []).includes(tb[1]) ? [] : (st.billLines || [{ product_id: "bon2", quantity: 1, unit_price: 1500, name: "Bon Guinness", price_tier: "walk_in" }]),
       approval: (st.approval || {})[tb[1]] || null }); }
   const sl = path.match(/^\/sales\/(sale-[^/]+)$/); if (sl) { (st.saleReads = st.saleReads || []).push(sl[1]); return ok({ id: sl[1], sale_number: `T-${sl[1]}`, total_amount: 1500, status: "paid" }); }
   if (path === "/locations") return ok(LOCS);
   if (/^\/bar\/[^/]+\/floor$/.test(path)) return ok({ zones: [{ id: "z1", name: "Salle" }],
     tables: st.tableTab ? TABLES.map((t) => t.id === "t1" ? { ...t, tab: { id: "tt1", status: "open", location_id: BON, opened_at: new Date().toISOString(),
-      figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 } } } : t) : TABLES.map((t) => (st.vip && st.vip.has(t.id) ? { ...t, is_vip: true } : t)),
+      figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) } : t) : TABLES.map((t) => (st.vip && st.vip.has(t.id) ? { ...t, is_vip: true } : t)),
     named_tabs: (st.named && st.named[path.split("/")[2]]) || [] });
   const qi = path.match(/^\/bar\/([^/]+)\/quick-items$/); if (qi) return ok({ ids: (PRODUCTS[qi[1]] || []).map((p) => p.id) });
-  if (path === "/products") return ok(PRODUCTS[q.get("location_id")] || []);
+  if (path === "/products") return ok((PRODUCTS[q.get("location_id")] || []).map((p) => (st.vipPrice && st.vipPrice[p.id] ? { ...p, bar_vip_price: st.vipPrice[p.id] } : p)));
+  if (st.vipMissing && /^\/bar\/[^/]+\/vip-missing$/.test(path)) { (st.vipMissingReads = (st.vipMissingReads || 0) + 1); return ok(st.vipMissing); }
   if (path === "/products/multipart-availability") return ok({});
   if (path === "/held-carts") return ok([]);
   if (path === "/sales/tickets/summary") return ok({ mode: "direct", open_count: 0 });   // a direct till: Confirm completes the sale
@@ -140,7 +141,8 @@ async function session(label, opts = {}) {
   const st = { delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
     tableTab: !!opts.tableTab, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
-    finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null };
+    finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
+    vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null };
   await ctx.route((u) => u.hostname !== APP_HOST && !u.pathname.startsWith("/api/"), (route) => route.abort());
   await ctx.route((u) => u.pathname.startsWith("/api/"), async (route) => { try {
     const req = route.request(); const u = new URL(req.url()); const p = u.pathname.replace(/^\/api/, ""); if (process.env.BAR_CART_DEBUG && req.method() !== "GET") console.log("  REQ", req.method(), p, JSON.stringify(req.postDataJSON() || {}).slice(0, 160));
@@ -170,6 +172,7 @@ async function session(label, opts = {}) {
       else a = ok({ id: `sale-${tid}`, sale_number: `S-${tid}`, total_amount: 1500, status: "completed" }); }
     // the old tab pay: only an EMPTY tab (nothing served → no sale) still goes here
     else if (/^\/bar\/tabs\/[^/]+\/pay$/.test(p)) { (st.oldPays = st.oldPays || []).push({ path: p, body: req.postDataJSON() }); a = ok({ id: p.split("/")[3], status: "paid", sale_id: null }); }
+    else if (/^\/bar\/tabs\/[^/]+\/rounds$/.test(p)) { (st.rounds = st.rounds || []).push({ p, body: req.postDataJSON() }); status = 201; a = ok({ ok: true, round_id: `r${st.rounds.length}`, round_no: st.rounds.length, status: "sent", total: 0, version: 0 }); }
     else if (/^\/bar\/tabs\/[^/]+\/close$/.test(p)) { (st.closes = st.closes || []).push(p); a = ok({}); }
     else if (p === "/sales/bundled-approval-request") { (st.asks = st.asks || []).push(req.postDataJSON()); status = 202; a = { success: true, pending_approval: true, approval_id: "ap1", status: "pending" }; }
     else if (p === "/sales" || p === "/sales/ticket") { const body = req.postDataJSON(); st.sales.push(body); a = ok({ id: `sale${st.sales.length}`, sale_number: `S-${st.sales.length}`, total_amount: 0, status: "completed" }); }
@@ -1007,6 +1010,76 @@ try {
     check("P19f back from the Cash screen: floor + Take payment", s.grid && s.take && !s.pay && s.cart, JSON.stringify(s));
     check("P19 no page errors", !errs.length, errs.slice(0, 2).join(" | "));
     void fresh;
+    await ctx.close();
+  }
+  for (const P22 of ["P22T", "P22N", "P22B", "P22S"]) if (want(P22) || want("P22")) {
+    // P22 — JOB 3 PHASE 3 VIP PRICES (Peter 2026-11-29). Castel (bon1) has a VIP price 1 800 (normal 1 000); Guinness none.
+    //   P22T a VIP table's card: Castel box "👑 1 800", Guinness "1 500" (no 👑); tap Castel → draft "👑 Bon Castel" · Send
+    //        round · 1 800; the round sent carries ONLY product + quantity (the server prices it, never the device)
+    //   P22N a NORMAL table: Castel "1 000", no 👑; Send round · 1 000
+    //   P22B the bill: the VIP line shows "👑 VIP", the other not; POST /sales sends it price_tier bar_vip at 1 800 and
+    //        Guinness walk_in; the receipt says "VIP · Bon Castel"
+    //   P22S Set up tables with a VIP table → "👑 Products without a VIP price (2)" → opens the list (Guinness, Coca)
+    const VIPP = { bon1: 1800 };
+    const mkN = (id, name) => ({ id, name, status: "closed", location_id: BON, opened_at: new Date().toISOString(),
+      figures: { ordered: 3300, served: 3300, waiting: 0, paid: 0, balance_due: 3300, service_status: "served", payment_status: "unpaid", rounds_waiting: 0, rounds_served: 1 } });
+    const opts = { P22T: { tableTab: true, vip: ["t1"], vipPrice: VIPP }, P22N: { tableTab: true, vipPrice: VIPP },
+      P22B: { named: { [BON]: [mkN("nt6", "Ama")] }, vipPrice: VIPP,
+        billLines: [{ product_id: "bon1", quantity: 1, unit_price: 1800, name: "Bon Castel", price_tier: "bar_vip" }, { product_id: "bon2", quantity: 1, unit_price: 1500, name: "Bon Guinness", price_tier: "walk_in" }] },
+      P22S: { vip: ["t2"], vipPrice: VIPP, vipMissing: { ready: true, vip_tables: 1, products: [{ id: "bon2", name: "Bon Guinness" }, { id: "bon3", name: "Bon Coca" }] } } }[P22];
+    const { ctx, page, st, errs } = await session(`${P22} VIP prices — ${{ P22T: "VIP table card", P22N: "normal table card", P22B: "bill + receipt", P22S: "boss list" }[P22]}`, opts);
+    await settle(page, BON, 600);
+    const num = (t) => t.replace(/[\s\u00a0\u202f,.]/g, "");
+    if (P22 === "P22T" || P22 === "P22N") {
+      const vip = P22 === "P22T";
+      await page.locator(".bar-pill", { hasText: "T1" }).first().click(); await page.waitForTimeout(900);
+      const box = (name) => page.locator(".bar-side-card .bar-box, .bar-box", { hasText: name }).last();
+      const cb = (await box("Bon Castel").innerText()).replace(/\s+/g, " "), gb = (await box("Bon Guinness").innerText()).replace(/\s+/g, " ");
+      check(`${P22}a ${vip ? "VIP" : "normal"} table: Castel box ${vip ? "👑 1 800" : "1 000, no 👑"}; Guinness 1 500, no 👑`,
+        (vip ? /👑/.test(cb) && num(cb).includes("1800") : !/👑/.test(cb) && num(cb).includes("1000") && !num(cb).includes("1800")) && !/👑/.test(gb) && num(gb).includes("1500"), `${cb} | ${gb}`);
+      await box("Bon Castel").click(); await page.waitForTimeout(500);
+      const card = (await page.locator(".bar-side-card").innerText()).replace(/\s+/g, " ");
+      const send = page.locator("button.bar-cmain", { hasText: /Send round/ });
+      const st1 = (await send.innerText()).replace(/\s+/g, " ");
+      check(`${P22}b tap Castel → draft ${vip ? "\"👑 Bon Castel\" · Send round · 1 800" : "\"Bon Castel\" (no 👑) · Send round · 1 000"}`,
+        (vip ? /👑 Bon Castel/.test(card) && num(st1).includes("1800") : !/👑 Bon Castel/.test(card) && num(st1).includes("1000")), `${st1} || ${card.slice(0, 200)}`);
+      await send.click(); await page.waitForTimeout(1200);
+      const rb = (st.rounds || []).map((x) => x.body);
+      check(`${P22}c ONE round sent: items = [{ product_id bon1, quantity 1 }] only — no price from the device`, rb.length === 1
+        && JSON.stringify(rb[0].items) === JSON.stringify([{ product_id: "bon1", quantity: 1 }]), JSON.stringify(rb));
+    }
+    if (P22 === "P22B") {
+      await page.evaluate(() => { window.__out = []; window.print = () => window.__out.push("print"); window.open = () => null; });
+      await page.getByRole("button", { name: /Counter tabs|Tabs/ }).first().click();
+      const row = page.locator("div", { has: page.getByText("Ama", { exact: true }) }).filter({ has: page.getByRole("button", { name: "Take payment" }) }).last();
+      await row.getByRole("button", { name: "Take payment" }).click({ timeout: 15000 });
+      await page.locator(".bill-line").first().waitFor({ timeout: 15000 });
+      const lines = await page.locator(".bill-line").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
+      check("P22Ba the bill: Castel line \"👑 VIP\", Guinness without", lines.length === 2 && lines.some((l) => l.vip === "1" && /👑 VIP/.test(l.t) && /Bon Castel/.test(l.t))
+        && lines.some((l) => !l.vip && !/VIP/.test(l.t) && /Bon Guinness/.test(l.t)), JSON.stringify(lines));
+      const n0 = (st.pays || []).length;
+      await page.getByRole("button", { name: /✓ Confirm/ }).first().click({ timeout: 15000 });
+      for (let i = 0; i < 40 && (st.pays || []).length === n0; i++) await page.waitForTimeout(150);
+      const items = ((st.pays || [])[n0] || {}).body?.items || [];
+      const c = items.find((i) => i.product_id === "bon1") || {}, g = items.find((i) => i.product_id === "bon2") || {};
+      check("P22Bb POST /sales: Castel price_tier bar_vip at 1 800, Guinness walk_in at 1 500", c.price_tier === "bar_vip" && Number(c.unit_price) === 1800
+        && g.price_tier === "walk_in" && Number(g.unit_price) === 1500, JSON.stringify(items));
+      await page.locator(".bar-paid-card").waitFor({ timeout: 15000 }).catch(() => {});
+      await page.locator(".bar-paid-receipt").click(); await page.waitForTimeout(900);
+      const rt = await page.evaluate(() => document.body.innerText);
+      check("P22Bc the receipt says \"VIP · Bon Castel\" (and Guinness without VIP)", /VIP · Bon Castel/.test(rt) && !/VIP · Bon Guinness/.test(rt), rt.slice(0, 300).replace(/\s+/g, " "));
+    }
+    if (P22 === "P22S") {
+      await page.getByRole("button", { name: /Set up tables/ }).first().click();
+      const vm = page.locator(".bar-vip-missing");
+      await vm.waitFor({ timeout: 15000 });
+      const bt = (await vm.locator("button").first().innerText()).replace(/\s+/g, " ");
+      check("P22Sa a bar with a VIP table → \"👑 Products without a VIP price (2)\"", /Products without a VIP price \(2\)/.test(bt) && (await vm.getAttribute("data-count")) === "2", bt);
+      await vm.locator("button").first().click(); await page.waitForTimeout(400);
+      const items = await vm.locator("li").allInnerTexts();
+      check("P22Sb tap → the list: Guinness, Coca + where to set it", JSON.stringify(items) === JSON.stringify(["Bon Guinness", "Bon Coca"]) && /VIP price \(bar\)/.test(await vm.innerText()), JSON.stringify(items));
+    }
+    check(`${P22} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }
 } catch (e) {
