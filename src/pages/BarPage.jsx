@@ -45,6 +45,7 @@ import { OpenShiftModal, CloseShiftModal } from "../components/common/ShiftWidge
 import ShiftAgeWarning from "../components/bar/ShiftAgeWarning";   // shift open > 24 h (warning only)
 import OrdersPanel, { OrdersButton } from "../components/bar/OrdersPanel";
 import { useFinishedKit, FinishedButton, FinishedPanel } from "../components/bar/Finished";   // JOB 3 PHASE 2: Finished today   // JOB 3 PHASE 1: Orders + live badge + details
+import { GuestStrip, SelfOrderSetup } from "../components/bar/SelfOrder";   // JOB 3 PHASE 4a: QR self-order (staff side)
 import PaymentEventReceipt from "../components/common/PaymentEventReceipt";   // PRINT BILL: the existing receipt, NOT PAID
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
@@ -612,6 +613,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
         </div>
         <div className="bar-card-body">
           {note && <div role="status" style={{ fontSize: 14, color: note.ok ? "#15803d" : "#b91c1c" }}>{note.text}</div>}
+          {table && table.guest && <GuestStrip lang={lang} guest={table.guest} onEnded={onChanged} />}
           {!tabId && table && (
             <>
               <div style={{ opacity: 0.7 }}>{L(lang, "This table is free.", "Cette table est libre.")}</div>
@@ -762,6 +764,7 @@ export function SetupPanel({ lang, barId, zones, tables = [], busy, act, patch }
         </div>
       )}
       {tables.some((t) => t.is_vip === true) && <VipMissing lang={lang} barId={barId} vipCount={tables.filter((t) => t.is_vip === true).length} />}
+      <SelfOrderSetup lang={lang} barId={barId} tables={tables} />
       {tables.some((t) => !t.tab) && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ fontSize: 13, opacity: 0.7 }}>{L(lang, "Remove a free table:", "Retirer une table libre :")}</span>
