@@ -11,6 +11,9 @@
 //   Order details — tap a row: the bar's own card (cream, big buttons) with the lines, table, sender, time, and
 //                   Serve / Cancel round (a reason) / Open tab. Serve / Cancel call the SAME routes as the table card
 //                   (/bar/rounds/:id/serve|cancel) with the same instant-tap lock and "Saving…".
+//   Guest requests — JOB 3 PHASE 4a (Peter 2026-11-29): orders a guest sent from the table's QR / a pad, on TOP of the
+//                   list as "📱 Requested · QR". Nothing is reserved until Accept (POST /bar/guest-requests/:id/accept →
+//                   the table's tab + a normal round). Decline needs a reason — the guest sees it. The badge counts them.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../../utils/api";
@@ -72,6 +75,14 @@ const POP_CSS = `
 #bar-orders-pop .bod-foot .bar-cmain{flex:1 1 140px}
 #bar-orders-pop .bod-foot input{flex:1 1 200px;padding:10px;border-radius:10px;border:1.5px solid #c9bfa9;font-size:15px;color:#13203a;background:#fff}
 #bar-orders-pop .bar-card button:disabled{opacity:.6;cursor:default}
+#bar-orders-pop .bar-request-row{padding:10px 12px;border-radius:12px;border:1.5px dashed #60a5fa;background:rgba(37,99,235,.12);font-size:14px;line-height:1.35}
+#bar-orders-pop .bar-request-row.is-vip{border-color:#f59e0b;background:rgba(245,158,11,.12)}
+#bar-orders-pop .bar-request-row .brq-tag{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:11px;font-weight:800;letter-spacing:.03em}
+#bar-orders-pop .bar-request-row .brq-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#bar-orders-pop .bar-request-row .brq-acts button{min-height:40px;padding:6px 12px;border-radius:10px;font-weight:700;cursor:pointer;border:1px solid rgba(148,163,184,.4);background:rgba(255,255,255,.06);color:inherit}
+#bar-orders-pop .bar-request-row .brq-acts .brq-accept{background:#16a34a;border-color:#16a34a;color:#fff;flex:1 1 120px}
+#bar-orders-pop .bar-request-row .brq-acts input{flex:1 1 180px;padding:8px;border-radius:10px;border:1.5px solid #c9bfa9;font-size:14px;color:#13203a;background:#fff}
+#bar-orders-pop .bar-request-row button:disabled{opacity:.6;cursor:default}
 #bar-orders-pop .bod-back{background:none;border:none;color:#93c5fd;font-weight:700;cursor:pointer;padding:0 0 6px;font-size:14px}
 `;
 
@@ -86,11 +97,12 @@ export function useOrdersSummary(barId) {
 
 export function OrdersButton({ lang, barId, open, onToggle }) {
   const s = useOrdersSummary(barId).data;
-  const n = s ? s.count : 0, vip = s ? s.vip_count : 0;
+  const rq = s ? s.requests_count || 0 : 0;
+  const n = (s ? s.count : 0) + rq, vip = s ? s.vip_count : 0;
   const label = `${L(lang, "Orders", "Commandes")}${n ? ` (${n})` : ""}`;
   return (
     <button type="button" id="bar-orders-btn" className={`bar-outline-btn bar-orders-btn${vip ? " is-vip" : ""}`} aria-pressed={open} aria-haspopup="dialog" aria-expanded={open}
-      aria-label={`${label}${vip ? ` — ${vip} VIP` : ""}`} onClick={onToggle} data-count={n} data-vip={vip}
+      aria-label={`${label}${vip ? ` — ${vip} VIP` : ""}`} onClick={onToggle} data-count={n} data-vip={vip} data-requests={rq}
       style={vip ? { borderColor: "#f59e0b", color: "#fbbf24" } : undefined}>
       <span aria-hidden="true">{vip ? "👑" : "📋"}</span>
       <span className="bar-lbl-long"> {L(lang, "Orders", "Commandes")}</span>
@@ -139,11 +151,14 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
   const [note, setNote] = useState(null);       // { ok, text }
   // the list: fetched while open, and again whenever the badge's count / latest time moves
   const list = useQuery({
-    queryKey: ["bar-orders", barId, summary ? `${summary.count}|${summary.latest_at}` : ""], enabled: !!barId,
+    queryKey: ["bar-orders", barId, summary ? `${summary.count}|${summary.latest_at}|${summary.requests_count || 0}` : ""], enabled: !!barId,
     queryFn: () => api.get(`/bar/${barId}/orders`).then((r) => r.data?.data || { orders: [] }),
     placeholderData: (prev) => prev, refetchOnWindowFocus: true,
   });
   const orders = list.data?.orders || [];
+  const requests = list.data?.requests || [];
+  const [declining, setDeclining] = useState(null);   // request id being declined
+  const [dReason, setDReason] = useState("");
   const o = sel ? orders.find((x) => x.round_id === sel) : null;
   useEffect(() => { if (sel && list.isSuccess && !list.isFetching && !o) { setSel(null); setCancelling(false); } }, [sel, o, list.isSuccess, list.isFetching]);
 
@@ -158,14 +173,15 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
       if (!isOnline) { const e = new Error("offline"); e.offline = true; throw e; }
       return api.post(path, body).then((r) => r.data?.data);
     },
-    onSuccess: (_d, vars) => { setNote({ ok: true, text: vars.okText }); setSel(null); setCancelling(false); setReason(""); refreshAll(); },
+    onSuccess: (_d, vars) => { setNote({ ok: true, text: vars.okText }); setSel(null); setCancelling(false); setReason(""); setDeclining(null); setDReason(""); refreshAll();
+      if (vars.guest) qc.invalidateQueries({ queryKey: ["bar-floor"] }); },
     onError: (e) => { setNote({ ok: false, text: e.offline ? L(lang, "No connection — nothing was sent. Try again when you are online.", "Pas de connexion — rien n'a été envoyé. Réessayez une fois en ligne.") : errText(lang, e) }); refreshAll(); },
   });
   const runL = useTapLock(run);
   const saving = (path) => runL.savingFor((v) => v.path === path);
 
   const msg = note && <div role="status" className="bar-msg" style={{ margin: 0, borderColor: note.ok ? "#22c55e" : "#ef4444", color: note.ok ? "#86efac" : "#fca5a5" }}>{note.text}</div>;
-  const total = orders.length;
+  const total = orders.length + requests.length;
   const head = (
     <div className="bop-head">
       <span>📋 {L(lang, "Orders", "Commandes")}{total ? ` (${total})` : ""}</span>
@@ -224,7 +240,39 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
     body = (
       <>
         {msg}
-        {!orders.length && <div role="status" style={{ opacity: 0.75, padding: "6px 2px" }}>{L(lang, "No order is waiting.", "Aucune commande en attente.")}</div>}
+        {!orders.length && !requests.length && <div role="status" style={{ opacity: 0.75, padding: "6px 2px" }}>{L(lang, "No order is waiting.", "Aucune commande en attente.")}</div>}
+        {requests.map((r) => {
+          const min = ageMinutes(r.created_at, now);
+          const what = r.lines.map((l) => `${qty(l.quantity)} × ${lineName(lang, l)}`).join(", ");
+          const accP = `/bar/guest-requests/${r.id}/accept`, decP = `/bar/guest-requests/${r.id}/decline`;
+          return (
+            <div key={r.id} className={`bar-request-row${r.is_vip ? " is-vip" : ""}`} data-request={r.id} data-vip={r.is_vip ? "1" : "0"} data-source={r.source}>
+              <div className="bor-what"><span className="brq-tag">📱 {L(lang, "Requested", "Demandée")} · {sourceWord(lang, r.source)}</span>
+                {r.is_vip && <span className="bor-vip">👑 VIP · </span>}{r.table ? r.table.label : "?"}{lang === "en" ? ":" : " :"} {what}</div>
+              <span className="bor-sub">{L(lang, "guest order — nothing reserved yet", "commande du client — rien n'est encore réservé")} · <span className="bar-order-age" style={{ color: ageColor(min), fontWeight: 700 }}>
+                {L(lang, "waiting", "attend depuis")} {ageText(lang, min)}</span></span>
+              {declining !== r.id ? (
+                <div className="brq-acts">
+                  <button type="button" className="brq-accept" disabled={runL.busy}
+                    onClick={() => runL.fire({ path: accP, body: {}, guest: true, okText: L(lang, `Accepted — on ${r.table ? r.table.label : "the table"}'s tab.`, `Acceptée — sur la note de ${r.table ? r.table.label : "la table"}.`) })}>
+                    {saving(accP) ? `⏳ ${savingText(lang)}` : `✓ ${L(lang, "Accept", "Accepter")}`}</button>
+                  <button type="button" className="brq-decline" disabled={runL.busy} onClick={() => { setDeclining(r.id); setDReason(""); setNote(null); }}>{L(lang, "Decline", "Refuser")}</button>
+                </div>
+              ) : (
+                <form className="brq-acts" onSubmit={(e) => { e.preventDefault(); if (!dReason.trim()) return;
+                  runL.fire({ path: decP, body: { reason: dReason.trim() }, guest: true, okText: L(lang, "Declined — the guest sees why.", "Refusée — le client voit pourquoi.") }); }}>
+                  {[L(lang, "Sold out", "Épuisé"), L(lang, "Wrong table", "Mauvaise table")].map((q) => (
+                    <button type="button" key={q} className="brq-quick" disabled={runL.busy} onClick={() => setDReason(q)}>{q}</button>))}
+                  <input value={dReason} onChange={(e) => setDReason(e.target.value)} maxLength={120} required autoFocus
+                    aria-label={L(lang, "Reason (the guest sees it)", "Raison (le client la voit)")} placeholder={L(lang, "Why? (the guest sees it)", "Pourquoi ? (le client le voit)")} />
+                  <button type="submit" className="brq-accept" disabled={runL.busy || !dReason.trim()}>
+                    {saving(decP) ? `⏳ ${savingText(lang)}` : L(lang, "Decline the order", "Refuser la commande")}</button>
+                  <button type="button" disabled={runL.busy} onClick={() => setDeclining(null)}>{L(lang, "Back", "Retour")}</button>
+                </form>
+              )}
+            </div>
+          );
+        })}
         {orders.map((x) => {
           const min = ageMinutes(x.created_at, now), stale = min >= STALE_MIN;
           const what = x.lines.map((l) => `${qty(l.quantity)} × ${lineName(lang, l)}`).join(", ");

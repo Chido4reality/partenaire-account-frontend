@@ -10,7 +10,7 @@ export default function TablesRow({ lang, floor, view, onHome, onTable, extraPil
   const groups = [...zones.map((z) => ({ key: z.id, name: z.name, tables: tables.filter((t) => t.zone_id === z.id) })),
     { key: "none", name: null, tables: tables.filter((t) => !t.zone_id || !zones.some((z) => z.id === t.zone_id)) }]
     .filter((g) => g.tables.length);
-  const status = (t) => !t.tab ? L(lang, "Free", "Libre") : t.tab.status === "open" ? L(lang, "Open", "Ouverte") : L(lang, "To pay", "À encaisser");
+  const status = (t) => !t.tab ? (t.guest ? L(lang, "Guest", "Client") : L(lang, "Free", "Libre")) : t.tab.status === "open" ? L(lang, "Open", "Ouverte") : L(lang, "To pay", "À encaisser");
   const homeOn = view?.view === "home";
   return (
     <nav className="bar-row" aria-label={L(lang, "Tables", "Tables")}>
@@ -27,10 +27,10 @@ export default function TablesRow({ lang, floor, view, onHome, onTable, extraPil
             {g.name && <span className="bar-zone">{g.name}</span>}
             {g.tables.map((t) => {
               const on = view?.view === "table" && view.tableId === t.id;
-              const cls = on ? " is-on" : t.tab ? " has-bill" : "";
+              const cls = on ? " is-on" : t.tab || t.guest ? " has-bill" : "";
               return (
-                <button type="button" key={t.id} className={`bar-pill${cls}`} onClick={() => onTable(t)} aria-pressed={on}>
-                  {t.is_vip && <span title="VIP" aria-label="VIP">👑 </span>}<b>{t.label}</b> · {status(t)}
+                <button type="button" key={t.id} className={`bar-pill${cls}`} onClick={() => onTable(t)} aria-pressed={on} data-guest={t.guest ? "1" : undefined}>
+                  {t.is_vip && <span title="VIP" aria-label="VIP">👑 </span>}{t.guest && <span className="bar-pill-guest" title={L(lang, "Guest phone", "Téléphone client")} aria-label={L(lang, "Guest phone", "Téléphone client")}>📱 </span>}<b>{t.label}</b> · {status(t)}
                 </button>
               );
             })}
