@@ -1062,7 +1062,7 @@ try {
       const lines = await page.locator(".bill-line").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
       check("P22Ba the bill: Castel line \"👑 VIP\", Guinness without", lines.length === 2 && lines.some((l) => l.vip === "1" && /👑 VIP/.test(l.t) && /Bon Castel/.test(l.t))
         && lines.some((l) => !l.vip && !/VIP/.test(l.t) && /Bon Guinness/.test(l.t)), JSON.stringify(lines));
-      const left = await page.locator(".bar-bill-row").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/s+/g, " ") })));
+      const left = await page.locator(".bar-bill-row").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
       check("P22Bd the LEFT Bill card: Castel \"👑 VIP\", Guinness without", left.length === 2 && left.some((l) => l.vip === "1" && /👑 VIP/.test(l.t) && /Bon Castel/.test(l.t))
         && left.some((l) => !l.vip && !/VIP/.test(l.t) && /Bon Guinness/.test(l.t)), JSON.stringify(left));
       const n0 = (st.pays || []).length;
@@ -1085,7 +1085,7 @@ try {
       await page.locator(".bar-bill-row").first().waitFor({ timeout: 15000 });
       await page.getByRole("button", { name: /^Print bill$/ }).first().click({ timeout: 15000 }); await page.waitForTimeout(900);
       const rt = await page.evaluate(() => document.body.innerText);
-      check("P22Ra Print bill → the printed bill says \"VIP · Bon Castel\" (Guinness without)", /VIP · Bon Castel/.test(rt) && !/VIP · Bon Guinness/.test(rt), rt.slice(0, 300).replace(/s+/g, " "));
+      check("P22Ra Print bill → the printed bill says \"VIP · Bon Castel\" (Guinness without)", /VIP · Bon Castel/.test(rt) && !/VIP · Bon Guinness/.test(rt), rt.slice(-600).replace(/\s+/g, " "));
     }
     if (P22 === "P22S") {
       await page.getByRole("button", { name: /Set up tables/ }).first().click();

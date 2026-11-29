@@ -315,7 +315,7 @@ function buildBodyLines(eventType, data, lang, org) {
   if (eventType === "bar_bill") {
     if (data.bill_title) lines.push(`${en ? "Table" : "Table"}: ${data.bill_title}`);
     lines.push("─────────────────────");
-    saleItems.forEach((i) => lines.push(`${i.name} × ${i.quantity} ........ ${money(i.quantity * i.unit_price)}`));
+    saleItems.forEach((i) => lines.push(`${i.price_tier === "bar_vip" ? "VIP · " : ""}${i.name} × ${i.quantity} ........ ${money(i.quantity * i.unit_price)}`));   // VIP PRICES
     const total = saleItems.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.unit_price) || 0), 0);
     lines.push("─────────────────────");
     lines.push(`${en ? "Total" : "Total"}: ${money(total)}`);
