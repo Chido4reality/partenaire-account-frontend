@@ -200,6 +200,7 @@ function normaliseSaleItems(data, en) {
       unit_price: Number(l.unit_price) || 0,
       is_damaged: l.is_damaged === true,
       product_id: l.product_id,
+      price_tier: l.price_tier || null,   // VIP PRICES: "bar_vip" → "VIP" on the line
     };
   });
 }
@@ -258,7 +259,7 @@ function buildBodyLines(eventType, data, lang, org) {
       if (i.type === "debt_payment") {
         lines.push(`💰 ${i.name} ........ ${money(i.unit_price)}`);
       } else {
-        lines.push(`${i.name}${dmg(i)} × ${i.quantity} ........ ${money(i.quantity * i.unit_price)}`);
+        lines.push(`${i.price_tier === "bar_vip" ? "VIP · " : ""}${i.name}${dmg(i)} × ${i.quantity} ........ ${money(i.quantity * i.unit_price)}`);
       }
     });
     // MP-DISCOUNT: NET total is data.total_amount; discount = gross − net.
@@ -559,7 +560,8 @@ function PaymentEventReceiptInner({ eventType, data, org, lang, onClose, onOutpu
   // item #10 had no automated check precisely because this was a local const
   // closed over the component's `en`, and nothing outside a render could reach
   // it. Kept as a thin closure so the three call sites below are unchanged.
-  const dmgName = (i) => dmgNameOf(i, en);
+  // VIP PRICES (JOB 3 PHASE 3): a bar line sold at the VIP price (price_tier 'bar_vip') says "VIP" — screen, thermal, A4.
+  const dmgName = (i) => `${i && i.price_tier === "bar_vip" ? "VIP · " : ""}${dmgNameOf(i, en)}`;
 
   // THE SAME LINE ITEMS THE MODAL ALREADY RENDERS. One shared normaliser, so the
   // printed receipt can never disagree with what is on screen — and no extra
