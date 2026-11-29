@@ -1012,13 +1012,15 @@ try {
     void fresh;
     await ctx.close();
   }
-  for (const P22 of ["P22T", "P22N", "P22B", "P22S"]) if (want(P22) || want("P22")) {
+  for (const P22 of ["P22T", "P22N", "P22B", "P22S", "P22R"]) if (want(P22) || want("P22")) {
     // P22 — JOB 3 PHASE 3 VIP PRICES (Peter 2026-11-29). Castel (bon1) has a VIP price 1 800 (normal 1 000); Guinness none.
     //   P22T a VIP table's card: Castel box "👑 1 800", Guinness "1 500" (no 👑); tap Castel → draft "👑 Bon Castel" · Send
     //        round · 1 800; the round sent carries ONLY product + quantity (the server prices it, never the device)
     //   P22N a NORMAL table: Castel "1 000", no 👑; Send round · 1 000
     //   P22B the bill: the VIP line shows "👑 VIP", the other not; POST /sales sends it price_tier bar_vip at 1 800 and
     //        Guinness walk_in; the receipt says "VIP · Bon Castel"
+    //   P22B also: the LEFT "Bill — Ama" card shows "👑 VIP" on the Castel line only (Peter 2026-11-29)
+    //   P22R Print bill (unpaid): the printed bill says "VIP · Bon Castel" (and Guinness without)
     //   P22S Set up tables with a VIP table → "👑 Products without a VIP price (2)" → opens the list (Guinness, Coca)
     const VIPP = { bon1: 1800 };
     const mkN = (id, name) => ({ id, name, status: "closed", location_id: BON, opened_at: new Date().toISOString(),
@@ -1026,8 +1028,11 @@ try {
     const opts = { P22T: { tableTab: true, vip: ["t1"], vipPrice: VIPP }, P22N: { tableTab: true, vipPrice: VIPP },
       P22B: { named: { [BON]: [mkN("nt6", "Ama")] }, vipPrice: VIPP,
         billLines: [{ product_id: "bon1", quantity: 1, unit_price: 1800, name: "Bon Castel", price_tier: "bar_vip" }, { product_id: "bon2", quantity: 1, unit_price: 1500, name: "Bon Guinness", price_tier: "walk_in" }] },
+      P22R: null,
       P22S: { vip: ["t2"], vipPrice: VIPP, vipMissing: { ready: true, vip_tables: 1, products: [{ id: "bon2", name: "Bon Guinness" }, { id: "bon3", name: "Bon Coca" }] } } }[P22];
-    const { ctx, page, st, errs } = await session(`${P22} VIP prices — ${{ P22T: "VIP table card", P22N: "normal table card", P22B: "bill + receipt", P22S: "boss list" }[P22]}`, opts);
+    const o2 = P22 === "P22R" ? { named: { [BON]: [mkN("nt6", "Ama")] }, vipPrice: VIPP,
+      billLines: [{ product_id: "bon1", quantity: 1, unit_price: 1800, name: "Bon Castel", price_tier: "bar_vip" }, { product_id: "bon2", quantity: 1, unit_price: 1500, name: "Bon Guinness", price_tier: "walk_in" }] } : opts;
+    const { ctx, page, st, errs } = await session(`${P22} VIP prices — ${{ P22T: "VIP table card", P22N: "normal table card", P22B: "bill + receipt", P22S: "boss list", P22R: "print bill" }[P22]}`, o2);
     await settle(page, BON, 600);
     const num = (t) => t.replace(/[\s\u00a0\u202f,.]/g, "");
     if (P22 === "P22T" || P22 === "P22N") {
@@ -1057,6 +1062,9 @@ try {
       const lines = await page.locator(".bill-line").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
       check("P22Ba the bill: Castel line \"👑 VIP\", Guinness without", lines.length === 2 && lines.some((l) => l.vip === "1" && /👑 VIP/.test(l.t) && /Bon Castel/.test(l.t))
         && lines.some((l) => !l.vip && !/VIP/.test(l.t) && /Bon Guinness/.test(l.t)), JSON.stringify(lines));
+      const left = await page.locator(".bar-bill-row").evaluateAll((els) => els.map((e) => ({ vip: e.getAttribute("data-vip"), t: e.innerText.replace(/s+/g, " ") })));
+      check("P22Bd the LEFT Bill card: Castel \"👑 VIP\", Guinness without", left.length === 2 && left.some((l) => l.vip === "1" && /👑 VIP/.test(l.t) && /Bon Castel/.test(l.t))
+        && left.some((l) => !l.vip && !/VIP/.test(l.t) && /Bon Guinness/.test(l.t)), JSON.stringify(left));
       const n0 = (st.pays || []).length;
       await page.getByRole("button", { name: /✓ Confirm/ }).first().click({ timeout: 15000 });
       for (let i = 0; i < 40 && (st.pays || []).length === n0; i++) await page.waitForTimeout(150);
@@ -1068,6 +1076,16 @@ try {
       await page.locator(".bar-paid-receipt").click(); await page.waitForTimeout(900);
       const rt = await page.evaluate(() => document.body.innerText);
       check("P22Bc the receipt says \"VIP · Bon Castel\" (and Guinness without VIP)", /VIP · Bon Castel/.test(rt) && !/VIP · Bon Guinness/.test(rt), rt.slice(0, 300).replace(/\s+/g, " "));
+    }
+    if (P22 === "P22R") {
+      await page.evaluate(() => { window.print = () => {}; window.open = () => null; });
+      await page.getByRole("button", { name: /Counter tabs|Tabs/ }).first().click();
+      const row = page.locator("div", { has: page.getByText("Ama", { exact: true }) }).filter({ has: page.getByRole("button", { name: "Take payment" }) }).last();
+      await row.getByRole("button", { name: "Take payment" }).click({ timeout: 15000 });
+      await page.locator(".bar-bill-row").first().waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: /^Print bill$/ }).first().click({ timeout: 15000 }); await page.waitForTimeout(900);
+      const rt = await page.evaluate(() => document.body.innerText);
+      check("P22Ra Print bill → the printed bill says \"VIP · Bon Castel\" (Guinness without)", /VIP · Bon Castel/.test(rt) && !/VIP · Bon Guinness/.test(rt), rt.slice(0, 300).replace(/s+/g, " "));
     }
     if (P22 === "P22S") {
       await page.getByRole("button", { name: /Set up tables/ }).first().click();

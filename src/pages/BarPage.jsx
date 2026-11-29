@@ -400,7 +400,10 @@ export function BillView({ lang, barId, tabId, fallbackTitle, shift, onClose, on
     <section style={{ ...card, display: "grid", gap: 10, alignContent: "start" }} className="bar-bill-box">
       <h3 style={{ margin: 0 }}>🧾 {L(lang, "Bill", "Addition")} — {title}</h3>
       <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
-        {lines.map((l, i) => <div key={i} style={{ display: "flex", gap: 8 }}><span style={{ flex: 1 }}>{lineName(l)}</span>
+        {lines.map((l, i) => <div key={i} className="bar-bill-row" data-vip={l.price_tier === "bar_vip" ? "1" : undefined} style={{ display: "flex", gap: 8 }}><span style={{ flex: 1 }}>
+          {/* VIP PRICES: the line was priced at the VIP price when its round was sent (same tag as the payment panel) */}
+          {l.price_tier === "bar_vip" && <span className="bar-bill-vip" style={{ marginRight: 6, padding: "0 6px", borderRadius: 999, background: "#f59e0b", color: "#1f1300", fontSize: 11, fontWeight: 800 }}>👑 VIP</span>}
+          {lineName(l)}</span>
           <span style={{ opacity: 0.7 }}>{Number(l.quantity)} × {fmt(Number(l.unit_price))}</span></div>)}
         <div style={{ display: "flex", fontWeight: 800, borderTop: "1px solid rgba(148,163,184,.25)", paddingTop: 6 }}>
           <span style={{ flex: 1 }}>{L(lang, "Total", "Total")}</span><span>{fmt(billTotal)}</span></div>
@@ -454,7 +457,7 @@ export function BillView({ lang, barId, tabId, fallbackTitle, shift, onClose, on
 export const billPrintLabel = (lang) => L(lang, "Print bill", "Imprimer l'addition");
 export function billPrintData(lang, lines, title) {
   const items = (lines || []).map((l) => ({ name: (lang === "en" && l.name_en) || l.name || "?", quantity: Number(l.quantity) || 0,
-    unit_price: Number(l.unit_price) || 0, product_id: l.product_id }));
+    unit_price: Number(l.unit_price) || 0, product_id: l.product_id, price_tier: l.price_tier || null }));
   return { items, total_amount: items.reduce((s, i) => s + Math.round(i.quantity * i.unit_price), 0), bill_title: title || "" };
 }
 export function BillPrint({ lang, tabId, lines, title, onClose }) {
