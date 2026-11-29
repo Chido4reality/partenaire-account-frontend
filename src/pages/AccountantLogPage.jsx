@@ -960,6 +960,7 @@ const ACTION_TEXT = {
   transfer_items_edited:            { en: "Changed a transfer",          fr: "Transfert modifié" },
   bar_item_finished:                { en: "Marked a product finished today", fr: "Produit signalé fini aujourd'hui" },
   bar_item_restored:                { en: "Put a product back on the menu",  fr: "Produit remis au menu" },
+  product_bar_vip_price_edited:     { en: "Changed a VIP price (bar)",       fr: "Prix VIP (bar) modifié" },
   late_money_filed:                 { en: "Late money filed",            fr: "Argent arrivé en retard",       money: true },
   virtual_store_created:            { en: "Created a virtual store",     fr: "Magasin virtuel créé" },        // WAREHOUSE MODE
 };
@@ -1133,6 +1134,12 @@ function actionText(a, en, nd, money) {
     case "bar_item_restored":
       return en ? `put ${d.product_name || "a product"} back on the menu${d.location_name ? ` at ${d.location_name}` : ""}`
         : `a remis ${d.product_name || "un produit"} au menu${d.location_name ? ` à ${d.location_name}` : ""}`;
+    // VIP PRICES (JOB 3 PHASE 3): "changed the VIP price (bar) of Castel: none → 1 500 F"
+    case "product_bar_vip_price_edited": {
+      const v = (x) => (x == null || x === "" ? (en ? "none" : "aucun") : m(x));
+      return en ? `changed the VIP price (bar) of ${d.target_name || "a product"}: ${v(d.old_bar_vip_price)} → ${v(d.new_bar_vip_price)}`
+        : `a changé le prix VIP (bar) de ${d.target_name || "un produit"} : ${v(d.old_bar_vip_price)} → ${v(d.new_bar_vip_price)}`;
+    }
     // WAREHOUSE MODE: logged for every creator, the owner included.
     case "virtual_store_created":
       return en ? `created virtual store ${d.name || ""}`.trim() : `a créé le magasin virtuel ${d.name || ""}`.trim();
