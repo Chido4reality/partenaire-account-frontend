@@ -550,10 +550,15 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
   const runL = useTapLock(run);   // INSTANT TAP: Send round / Serve / Cancel lock on the tap; the tapped one says "Saving…"
   const saving = (path) => runL.savingFor((v) => v.path === path);
   const isOpen =!!T && !foreign && T.status === "open";
+  // VIP PRICES (JOB 3 PHASE 3): at a VIP table the draft shows each product's "VIP price (bar)" (none set → the normal
+  // price). DISPLAY ONLY — the server prices the round itself when it is sent (pa_bar_add_round), never from here.
+  const vipTable = !!(table && table.is_vip);
+  const vipOf = (p) => (vipTable && Number(p.bar_vip_price) > 0 ? Number(p.bar_vip_price) : null);
+  const priceOf = (p) => vipOf(p) ?? (Number(p.sell_price) || 0);
   const add = (p) => {
     if (!isOpen || p.is_multipart === true) return;
     saveDraft(draft.some((x) => x.id === p.id) ? draft.map((x) => x.id === p.id ? { ...x, qty: Math.min(999, x.qty + 1) } : x)
-      : [...draft, { id: p.id, name: (lang === "en" && p.name_en) || p.name, price: Number(p.sell_price) || 0, qty: 1 }]);
+      : [...draft, { id: p.id, name: (lang === "en" && p.name_en) || p.name, price: priceOf(p), vip: vipOf(p) != null, qty: 1 }]);
   };
   const setQty = (id, q) => saveDraft(draft.map((x) => x.id === id ? { ...x, qty: Math.max(1, Math.min(999, q)) } : x));
   const drop = (id) => saveDraft(draft.filter((x) => x.id !== id));
@@ -569,7 +574,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
     <>
       <div className="bar-left">
         <QuickGrid key={`${barId}:${tabId || "free"}`} lang={lang} barId={barId} products={products} busy={draft.length > 0} kit={kit}
-          onTap={add} priceText={(p) => fmt(Number(p.sell_price) || 0)} allOpen={showAll} onAll={() => setShowAll((x) => !x)} />
+          onTap={add} priceText={(p) => `${vipOf(p) != null ? "👑 " : ""}${fmt(priceOf(p))}`} allOpen={showAll} onAll={() => setShowAll((x) => !x)} />
         {showAll && (
           <div style={{ display: "grid", gap: 8 }}>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L(lang, "Find a product (2 letters or more)", "Chercher un produit (2 lettres ou plus)")}
@@ -584,7 +589,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
                         data-product={p.id} data-finished={done ? (kit.isManual(p.id) ? "manual" : "stock") : undefined} {...(kit ? kit.press(p, add) : {})}
                         title={p.is_multipart ? L(lang, "Kits and shots: sell them in New Sale for now", "Ensembles et shots : vendez-les dans Nouvelle vente pour l'instant") : undefined}
                         onClick={() => { if (!kit || !kit.tap(p, add)) add(p); }}>
-                        {done ? "⛔" : "+"} {(lang === "en" && p.name_en) || p.name} · {done ? L(lang, "Finished today", "Fini aujourd'hui") : fmt(Number(p.sell_price) || 0)}</button>
+                        {done ? "⛔" : "+"} {(lang === "en" && p.name_en) || p.name} · {done ? L(lang, "Finished today", "Fini aujourd'hui") : `${vipOf(p) != null ? "👑 " : ""}${fmt(priceOf(p))}`}</button>
                       {kit && kit.more(p, add, "bar-row-more")}
                     </span>
                   );
@@ -629,6 +634,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
                     )}
                   </div>
                   <div style={{ fontSize: 14, opacity: 0.85 }}>
+                    {(rd.pa_bar_round_items || []).some((i) => i.is_vip === true) && <span className="bar-round-vip" style={{ marginRight: 6, padding: "0 6px", borderRadius: 999, background: "#f59e0b", color: "#1f1300", fontSize: 11, fontWeight: 800 }}>👑 VIP</span>}
                     {(rd.pa_bar_round_items || []).map((i) => `${Number(i.quantity)} × ${(lang === "en" && i.pa_products?.name_en) || i.pa_products?.name || "?"}`).join(", ")}
                   </div>
                 </div>
@@ -647,7 +653,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
                       <input type="number" min={1} max={999} value={x.qty} aria-label={L(lang, "Quantity", "Quantité")}
                         onChange={(e) => setQty(x.id, Math.floor(Number(e.target.value) || 1))} style={{ width: 56, textAlign: "center" }} />
                       <button className="bar-cbtn" style={{ padding: "2px 10px" }} aria-label="+" onClick={() => setQty(x.id, x.qty + 1)}>+</button>
-                      <span style={{ fontWeight: 700 }}>{x.name}</span>
+                      <span style={{ fontWeight: 700 }}>{x.vip ? "👑 " : ""}{x.name}</span>
                       <span style={{ marginLeft: "auto", opacity: 0.8 }}>{fmt(x.price * x.qty)}</span>
                       <button className="bar-cbtn" style={{ padding: "2px 8px" }} aria-label={L(lang, "Remove", "Retirer")} onClick={() => drop(x.id)}>✕</button>
                     </div>
@@ -685,6 +691,39 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
   );
 }
 
+// VIP PRICES (JOB 3 PHASE 3): the boss's list — products with NO "VIP price (bar)", shown only while this bar has a VIP
+// table (a round for a VIP table sells them at the normal price). Set one in Products → edit → "VIP price (bar)".
+function VipMissing({ lang, barId, vipCount }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["bar-vip-missing", barId, vipCount], enabled: !!barId, staleTime: 30000,
+    queryFn: () => api.get(`/bar/${barId}/vip-missing`).then((r) => r.data?.data || { products: [] }),
+  });
+  const list = (q.data && q.data.products) || [];
+  if (q.isLoading) return null;
+  if (q.isError) return <div className="bar-vip-missing" role="alert" style={{ fontSize: 13, color: "#fca5a5" }}>{L(lang, "Could not load the products without a VIP price.", "Impossible de charger les produits sans prix VIP.")}</div>;
+  if (q.data && q.data.ready === false) return <div className="bar-vip-missing" style={{ fontSize: 13, opacity: 0.75 }}>{L(lang, "VIP prices are not switched on on this server yet.", "Les prix VIP ne sont pas encore activés sur ce serveur.")}</div>;
+  return (
+    <div className="bar-vip-missing" data-count={list.length} style={{ display: "grid", gap: 6 }}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)}
+        style={{ ...btn, fontSize: 13, padding: "6px 10px", justifySelf: "start", ...(list.length ? { borderColor: "#f59e0b", color: "#fbbf24" } : {}) }}>
+        👑 {list.length
+          ? L(lang, `Products without a VIP price (${list.length})`, `Produits sans prix VIP (${list.length})`)
+          : L(lang, "Every product has a VIP price", "Tous les produits ont un prix VIP")} {list.length ? (open ? "▴" : "▾") : ""}
+      </button>
+      {open && list.length > 0 && (
+        <div style={{ fontSize: 13, display: "grid", gap: 4 }}>
+          <div style={{ opacity: 0.75 }}>{L(lang, "At a VIP table these sell at the normal price. Set one in Products → edit → “VIP price (bar)”.",
+            "À une table VIP, ils sont vendus au prix normal. Réglez-le dans Produits → modifier → « Prix VIP (bar) ».")}</div>
+          <ul style={{ margin: 0, paddingLeft: 18, maxHeight: 180, overflowY: "auto" }}>
+            {list.map((p) => <li key={p.id}>{(lang === "en" && p.name_en) || p.name}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SetupPanel({ lang, barId, zones, tables = [], busy, act, patch }) {
   const [zoneName, setZoneName] = useState("");
   const [label, setLabel] = useState("");
@@ -719,6 +758,7 @@ export function SetupPanel({ lang, barId, zones, tables = [], busy, act, patch }
           ))}
         </div>
       )}
+      {tables.some((t) => t.is_vip === true) && <VipMissing lang={lang} barId={barId} vipCount={tables.filter((t) => t.is_vip === true).length} />}
       {tables.some((t) => !t.tab) && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ fontSize: 13, opacity: 0.7 }}>{L(lang, "Remove a free table:", "Retirer une table libre :")}</span>

@@ -83,6 +83,8 @@ export default function InventoryPage() {
   const orgForMarket = useAuthStore(s => s.org);   // 2b(b)
   const PH = usePlaceholders();   // LAUNCH-BATCH-2: placeholders in the UI language + the org's country
   const qc = useQueryClient();
+  // VIP PRICES (JOB 3 PHASE 3): only a business with a bar sees "VIP price (bar)" (Layout's /bar/mine answer, cached)
+  const barVip = (((qc.getQueryData(["bar-mine"]) || {}).bars) || []).length > 0;
   // MP-LITE-MODE-PHASE-1: skip dozie-listings + dozie-migrate-candidates,
   // hide Sell-on-Dozie controls in Lite. Multi-location stock display +
   // simple Receive Goods flow stay (per directive amendment).
@@ -686,6 +688,7 @@ export default function InventoryPage() {
         sell_price: +newProduct.sell_price,
         wholesale_price: +newProduct.wholesale_price || 0,
         min_price: +newProduct.min_price || 0,
+        ...(barVip && +newProduct.bar_vip_price > 0 ? { bar_vip_price: +newProduct.bar_vip_price } : {}),   // VIP PRICES
         price_source: "product-create",   // PRICE HISTORY: which screen (a body field survives the offline queue)
         description: newProduct.description || null,
         // MP-MULTIPART: a kit is sold as one line; its parts build the BOM.
@@ -832,6 +835,8 @@ export default function InventoryPage() {
         sell_price: +editProduct.sell_price,
         wholesale_price: +editProduct.wholesale_price || 0,
         min_price: +editProduct.min_price || 0,
+        // VIP PRICES: sent only when the field was touched; empty = no VIP price (the normal price at VIP tables)
+        ...(barVip && editProduct._vipTouched ? { bar_vip_price: editProduct.bar_vip_price === "" || editProduct.bar_vip_price == null ? null : +editProduct.bar_vip_price } : {}),
         price_source: "product-edit",
         // EXPIRY-TRACKING: only sent on Pro, never for a kit parent — and ONLY when the
         // form actually holds a value. The Stock Levels / Alerts rows open this modal with
@@ -1915,7 +1920,7 @@ export default function InventoryPage() {
               )}
             </div>
 
-            <PricingSection data={newProduct} onChange={(k, v) => setNewProduct(p => ({ ...p, [k]: v }))} lang={lang} error={priceOrderError(newProduct)} />
+            <PricingSection data={newProduct} onChange={(k, v) => setNewProduct(p => ({ ...p, [k]: v }))} lang={lang} error={priceOrderError(newProduct)} barVip={barVip} />
 
             {/* MP-MULTIPART: kit toggle + parts builder (Pro / Pro Plus). */}
             {canMultipart && (
@@ -2149,7 +2154,7 @@ export default function InventoryPage() {
               </div>
             </div>
 
-            <PricingSection data={editProduct} onChange={(k, v) => setEditProduct(p => ({ ...p, [k]: v }))} lang={lang} error={priceOrderError(editProduct, { current: editBase, editable: editablePrices(role, "product-edit") })} />
+            <PricingSection barVip={barVip} data={editProduct} onChange={(k, v) => setEditProduct(p => ({ ...p, [k]: v }))} lang={lang} error={priceOrderError(editProduct, { current: editBase, editable: editablePrices(role, "product-edit") })} />
             {isOwner && <PriceHistoryList productId={editProduct.id} lang={lang} />}
 
             {/* MP-INVENTORY-DOZIE-CONTROLS — product photo (same POST
@@ -2779,7 +2784,7 @@ export default function InventoryPage() {
 }
 
 // ── SHARED PRICING SECTION COMPONENT ─────────────────────────────────────────
-function PricingSection({ data, onChange, lang, error }) {
+function PricingSection({ data, onChange, lang, error, barVip = false }) {
   const fmt = useCurrency();
   return (
     <div style={{ background: "var(--bg-elevated)", borderRadius: 12, padding: 16, marginBottom: 14 }}>
@@ -2804,6 +2809,17 @@ function PricingSection({ data, onChange, lang, error }) {
           <input className="input" type="number" value={data.min_price || ""} onChange={e => onChange("min_price", e.target.value)} placeholder="0" />
         </div>
       </div>
+      {/* VIP PRICES (JOB 3 PHASE 3): the bar's VIP price — separate from the tiers above; only rounds for a VIP table use it */}
+      {barVip && (
+        <div className="form-group" style={{ marginTop: 4 }}>
+          <label className="label" htmlFor="bar-vip-price" style={{ color: "#f59e0b" }}>👑 {lang === "en" ? `VIP price (bar) (${fmt.symbol})` : `Prix VIP (bar) (${fmt.symbol})`}</label>
+          <input id="bar-vip-price" className="input" type="number" min="0" value={data.bar_vip_price ?? ""} placeholder={lang === "en" ? "Empty = normal price" : "Vide = prix normal"}
+            onChange={e => { onChange("bar_vip_price", e.target.value); onChange("_vipTouched", true); }} />
+          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+            {lang === "en" ? "For bars: usually higher than the normal price. Used for rounds at VIP tables only." : "Pour les bars : en général plus élevé que le prix normal. Utilisé seulement pour les tournées des tables VIP."}
+          </div>
+        </div>
+      )}
       {/* PRICE ORDER: the refusal, live, before submit (the save button refuses it too) */}
       {error && (
         <div data-price-order-error style={{ fontSize: 12, fontWeight: 600, color: "#f87171", background: "rgba(248,113,113,0.1)",

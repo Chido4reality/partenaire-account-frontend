@@ -2771,8 +2771,11 @@ export default function POSPage({ embed = null } = {}) {
               </div>
             ) : cart.map((item, idx) => item.billLine ? (
               // BAR BILL: a served line, read-only — rounds are the way to add; prices as served
-              <div key={item.lineId} className="bill-line" style={{ padding: "9px 14px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "baseline" }}>
-                <div style={{ fontSize: 13, fontWeight: 600, flex: 1, minWidth: 0, lineHeight: 1.3 }}>{item.name}</div>
+              <div key={item.lineId} className="bill-line" data-vip={item.price_tier === "bar_vip" ? "1" : undefined} style={{ padding: "9px 14px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "baseline" }}>
+                <div style={{ fontSize: 13, fontWeight: 600, flex: 1, minWidth: 0, lineHeight: 1.3 }}>
+                  {/* VIP PRICES: a line sold at the VIP price (fixed when its round was sent) */}
+                  {item.price_tier === "bar_vip" && <span className="bill-vip" style={{ marginRight: 6, padding: "0 6px", borderRadius: 999, background: "#f59e0b", color: "#1f1300", fontSize: 11, fontWeight: 800 }}>👑 VIP</span>}
+                  {item.name}</div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{item.quantity} × {fmt(item.unit_price)}</div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--brand-light)", minWidth: 64, textAlign: "right", whiteSpace: "nowrap" }}>{fmt(lineGross(item))}</div>
               </div>
