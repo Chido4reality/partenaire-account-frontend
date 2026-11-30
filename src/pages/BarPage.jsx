@@ -43,7 +43,7 @@ import { HOME, barViewReducer, currentTabId, tabBelongsToBar, draftKey } from ".
 import TabMoney, { tabMoneyLine } from "../components/bar/TabMoney";   // step 1.0: Ordered / Paid / Balance due
 import { OpenShiftModal, CloseShiftModal } from "../components/common/ShiftWidgets";
 import ShiftAgeWarning from "../components/bar/ShiftAgeWarning";   // shift open > 24 h (warning only)
-import OrdersPanel, { OrdersButton } from "../components/bar/OrdersPanel";
+import OrdersPanel, { OrdersButton, isGuestRound, byText } from "../components/bar/OrdersPanel";
 import { useFinishedKit, FinishedButton, FinishedPanel } from "../components/bar/Finished";   // JOB 3 PHASE 2: Finished today   // JOB 3 PHASE 1: Orders + live badge + details
 import { GuestStrip, SelfOrderSetup } from "../components/bar/SelfOrder";   // JOB 3 PHASE 4a: QR self-order (staff side)
 import PaymentEventReceipt from "../components/common/PaymentEventReceipt";   // PRINT BILL: the existing receipt, NOT PAID
@@ -616,7 +616,8 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
           {table && table.guest && <GuestStrip lang={lang} guest={table.guest} onEnded={onChanged} />}
           {!tabId && table && (
             <>
-              <div style={{ opacity: 0.7 }}>{L(lang, "This table is free.", "Cette table est libre.")}</div>
+              {/* FIX LIST #4: a guest phone holds the table but nothing was accepted yet → "No tab yet", not "free" */}
+              <div className="bar-tab-none" style={{ opacity: 0.7 }}>{table.guest ? L(lang, "No tab yet.", "Pas encore de note.") : L(lang, "This table is free.", "Cette table est libre.")}</div>
             </>
           )}
           {tabId && tabQ.isLoading && <div>{L(lang, "Loading…", "Chargement…")}</div>}
@@ -629,6 +630,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
                     <strong>{L(lang, "Round", "Tournée")} {rd.round_no}</strong>
                     <span style={{ fontSize: 13, color: rd.status === "sent" ? "#b45309" : "#4b5563" }}>{words[rd.status] || rd.status}</span>
                     <span style={{ fontSize: 13, opacity: 0.75 }}>{fmt(rd.total)}{rd.served_by_name ? ` · ${rd.served_by_name}` : ""}</span>
+                    {isGuestRound(rd) && <span className="bar-round-qr" data-source={rd.source} style={{ fontSize: 12, padding: "0 7px", borderRadius: 999, border: "1px solid #2563eb", color: "#1e3a8a", background: "#eff6ff" }}>{byText(lang, rd)}</span>}
                     {rd.status === "sent" && (
                       <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
                         {canServe && <button className="bar-cmain" style={{ padding: "6px 12px", fontSize: 14 }} disabled={runL.busy} onClick={() => runL.fire({ path: `/bar/rounds/${rd.id}/serve`,
