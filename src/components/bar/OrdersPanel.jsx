@@ -19,6 +19,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../../utils/api";
 import { useTapLock, savingText } from "../../utils/tapLock";
 import { SHOP_TZ } from "../../utils/shopTime";
+import { PauseToggle } from "./SelfOrder";   // Pause / Resume QR orders (only when the server sends self_order)
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
 const errText = (lang, e) => {
@@ -239,6 +240,7 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
   } else {
     body = (
       <>
+        <PauseToggle lang={lang} barId={barId} so={list.data?.self_order} isOnline={isOnline} />
         {msg}
         {!orders.length && !requests.length && <div role="status" style={{ opacity: 0.75, padding: "6px 2px" }}>{L(lang, "No order is waiting.", "Aucune commande en attente.")}</div>}
         {requests.map((r) => {
