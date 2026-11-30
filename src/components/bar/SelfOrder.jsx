@@ -191,7 +191,9 @@ export function PauseToggle({ lang, barId, so, isOnline }) {
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontWeight: 700 }}>📱 {p ? L(lang, "QR orders paused", "Commandes QR en pause") : L(lang, "QR orders on", "Commandes QR actives")}</span>
         <button type="button" id="bar-so-pause-btn" className="bar-cbtn" aria-pressed={p} disabled={flip.isPending}
-          style={{ marginLeft: "auto", minHeight: 36, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "center", lineHeight: 1.25, boxSizing: "border-box" }}
+          style={{ flex: "1 1 100%", width: "100%", minWidth: 0, minHeight: 40, padding: "6px 12px", borderRadius: 10, fontWeight: 700, cursor: "pointer", font: "inherit",
+            border: `1px solid ${p ? "#f59e0b" : "rgba(148,163,184,.4)"}`, background: "rgba(255,255,255,.06)", color: "inherit",
+            whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "center", lineHeight: 1.25, boxSizing: "border-box" }}
           onClick={() => flip.mutate(!p)}>
           {flip.isPending ? "⏳" : p ? `▶ ${L(lang, "Resume QR orders", "Reprendre les commandes QR")}` : `⏸ ${L(lang, "Pause QR orders", "Mettre en pause les commandes QR")}`}</button>
       </div>

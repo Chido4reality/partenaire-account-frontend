@@ -1316,22 +1316,24 @@ try {
     }
     if (P24 === "P24PE" || P24 === "P24PF") {
       const fits = [];
-      for (const vp of [{ width: 360, height: 740 }, { width: 1280, height: 800 }]) {
+      for (const vp of (process.env.P24_WIDTHS || "360,1280").split(",").map((w) => ({ width: Number(w), height: 740 }))) {
         await page.setViewportSize(vp); await page.waitForTimeout(400);
         await page.locator("#bar-orders-btn").click(); await page.locator(".bar-so-pause").waitFor({ timeout: 15000 });
         for (const paused of [false, true]) {
           if (paused) { await page.locator("#bar-so-pause-btn").click(); await page.waitForFunction(() => document.querySelector(".bar-so-pause")?.getAttribute("data-paused") === "1", null, { timeout: 10000 }).catch(() => {}); }
           const m = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const b = r("#bar-so-pause-btn"), x = r(".bar-so-pause"), p = r("#bar-orders-pop");
             const el = document.querySelector("#bar-so-pause-btn");
-            return { b: [b.left, b.right], x: [x.left, x.right], p: [p.left, p.right], sw: el.scrollWidth, cw: el.clientWidth, text: el.innerText.replace(/\s+/g, " ") }; });
-          fits.push({ vp: vp.width, paused, ok: m.b[0] >= m.x[0] - 0.5 && m.b[1] <= m.x[1] + 0.5 && m.x[1] <= m.p[1] + 0.5 && m.sw <= m.cw + 1, ...m });
+            const cs = getComputedStyle(document.querySelector(".bar-so-pause")), bs = getComputedStyle(el); const bg = (bs.backgroundColor.match(/[\d.]+/g) || []).map(Number);
+            return { b: [b.left, b.right], x: [x.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), x.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)], light: bg.length >= 3 && (bg[3] === undefined ? 1 : bg[3]) > 0.5 && bg[0] > 200 && bg[1] > 200 && bg[2] > 200, p: [p.left, p.right], sw: el.scrollWidth, cw: el.clientWidth, text: el.innerText.replace(/\s+/g, " ") }; });
+          if (process.env.P24_SHOT) await page.locator("#bar-orders-pop").screenshot({ path: `${process.env.P24_SHOT}-${P24}-${vp.width}-${paused ? "paused" : "on"}.png` }).catch(() => {});
+          fits.push({ vp: vp.width, paused, ok: m.b[0] >= m.x[0] - 0.5 && m.b[1] <= m.x[1] + 0.5 && m.x[1] <= m.p[1] + 0.5 && m.sw <= m.cw + 1 && !m.light, ...m });
         }
         await page.locator("#bar-so-pause-btn").click(); await page.waitForTimeout(600);   // resume for the next width
         await page.keyboard.press("Escape"); await page.waitForTimeout(300);
       }
       const want1 = fr ? /Mettre en pause les commandes QR/ : /Pause QR orders/;
-      check(`${P24}a the ${fr ? "FR" : "EN"} pause / resume button stays inside its box and the popover at 360 and 1280 px (no text cut)`,
-        fits.length === 4 && fits.every((f) => f.ok) && want1.test(fits[0].text), JSON.stringify(fits.map((f) => ({ vp: f.vp, paused: f.paused, ok: f.ok, b: f.b.map(Math.round), x: f.x.map(Math.round), sw: f.sw, cw: f.cw }))));
+      check(`${P24}a the ${fr ? "FR" : "EN"} pause / resume button stays inside its box's padding and the popover at 360 and 1280 px (no text cut) and uses the popover's dark button look (not a browser-white button)`,
+        fits.length === 2 * (process.env.P24_WIDTHS || "360,1280").split(",").length && fits.every((f) => f.ok) && want1.test(fits[0].text), JSON.stringify(fits.map((f) => ({ vp: f.vp, paused: f.paused, ok: f.ok, b: f.b.map(Math.round), x: f.x.map(Math.round), sw: f.sw, cw: f.cw, light: f.light }))));
     }
     check(`${P24} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
