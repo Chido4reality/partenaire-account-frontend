@@ -60,6 +60,27 @@ const ORG = { id: "o1", name: "Dozie Tube & Tyre", plan: "pro_plus", subscriptio
 const LOCS = [{ id: BON, name: "Bonaberri", type: "shop", is_active: true }, { id: BEP, name: "Bepanda", type: "shop", is_active: true }];
 const TABLES = Array.from({ length: 4 }, (_, i) => ({ id: `t${i + 1}`, label: `T${i + 1}`, zone_id: "z1", tab: null }));
 
+// P23 (JOB 3 PHASE 4a): self-order settings (st.so; "not_ready" = the server without 20261130a), guest requests
+// (st.requests, in the server's order: VIP first) and a guest phone on a table (st.guest = { t2: { visit_id, since, source } }).
+// Every write here is recorded in st.soWrites { m, p, body }.
+function soRoute(method, p, body, st) {
+  if (!st.so && !st.requests && !st.guest) return null;
+  const rec = () => (st.soWrites = st.soWrites || []).push({ m: method, p, body });
+  if (st.so && /^\/bar\/[^/]+\/self-order$/.test(p)) {
+    if (st.so === "not_ready") return { status: 409, a: { success: false, code: "self_order_not_ready", message_en: "Self-order is not switched on on this server yet." } };
+    if (method === "GET") return { a: ok(st.so) };
+    rec(); st.so = { ...st.so, ...("enabled" in body ? { enabled: body.enabled } : {}), ...("mode" in body ? { mode: body.mode } : {}),
+      ...("idle_min" in body ? { idle_min: body.idle_min } : {}), ...("confirm_min" in body ? { confirm_min: body.confirm_min } : {}) };
+    if (st.so.enabled && !st.so.code) st.so = { ...st.so, code: "Abc123Def456Ghi789Jkl012", path: "/order/Abc123Def456Ghi789Jkl012" };
+    return { a: ok(st.so) };
+  }
+  if (st.so && /^\/bar\/[^/]+\/self-order\/new-code$/.test(p)) { rec(); st.so = { ...st.so, code: "New999Code888Fresh777Xyz", path: "/order/New999Code888Fresh777Xyz" }; return { a: ok(st.so) }; }
+  const ga = p.match(/^\/bar\/guest-requests\/([^/]+)\/(accept|decline)$/);
+  if (ga && method === "POST") { rec(); st.requests = (st.requests || []).filter((r) => r.id !== ga[1]); return { a: ok(ga[2] === "accept" ? { ok: true, round_id: "gr1", tab_opened: true } : { id: ga[1], status: "declined" }) }; }
+  const ge = p.match(/^\/bar\/guest-visits\/([^/]+)\/end$/);
+  if (ge && method === "POST") { rec(); for (const k of Object.keys(st.guest || {})) if (st.guest[k].visit_id === ge[1]) delete st.guest[k]; return { a: ok({ id: ge[1], status: "closed" }) }; }
+  return null;
+}
 function answer(path, q, st = {}) {
   if (path === "/auth/me") return ok({ user: USER, org: ORG });
   // st.proPlus: the plan answer (Layout asks /bar/mine only on pro_plus) — P15 reloads straight onto the Cash screen
@@ -67,8 +88,9 @@ function answer(path, q, st = {}) {
   // st.bepFirst: Bepanda listed first, as staging's /bar/mine does (no ORDER BY) — the "jumped to Bepanda" case
   // P18 (JOB 3 PHASE 1): the Orders badge + list come from st.orders (already in the server's order: VIP, then oldest)
   if (st.orders && /^\/bar\/[^/]+\/orders\/summary$/.test(path)) return ok({ count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length,
-    latest_at: st.orders.reduce((m, o) => (!m || o.created_at > m ? o.created_at : m), null) });
-  if (st.orders && /^\/bar\/[^/]+\/orders$/.test(path)) return ok({ orders: st.orders, count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length });
+    latest_at: st.orders.reduce((m, o) => (!m || o.created_at > m ? o.created_at : m), null), ...((st.requests || []).length ? { requests_count: st.requests.length } : {}) });
+  if (st.orders && /^\/bar\/[^/]+\/orders$/.test(path)) return ok({ orders: st.orders, count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length,
+    ...((st.requests || []).length ? { requests: st.requests } : {}) });
   // P20 (JOB 3 PHASE 2): the branch's finished products come from st.finished (marks change with the writes below)
   if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) { const ids = [...new Set([...st.finished.manual.map((m) => m.product_id), ...st.finished.stock])];
     return ok({ ...st.finished, products: ids.map((id) => ALL.find((p) => p.id === id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, name_en: null })) }); }
@@ -88,6 +110,8 @@ function answer(path, q, st = {}) {
       approval: (st.approval || {})[tb[1]] || null }); }
   const sl = path.match(/^\/sales\/(sale-[^/]+)$/); if (sl) { (st.saleReads = st.saleReads || []).push(sl[1]); return ok({ id: sl[1], sale_number: `T-${sl[1]}`, total_amount: 1500, status: "paid" }); }
   if (path === "/locations") return ok(LOCS);
+  if (st.guest && !st.__g && /^\/bar\/[^/]+\/floor$/.test(path)) { st.__g = true; const r = answer(path, q, st); st.__g = false;
+    return ok({ ...r.data, tables: r.data.tables.map((t) => (st.guest[t.id] ? { ...t, guest: st.guest[t.id] } : t)) }); }
   if (/^\/bar\/[^/]+\/floor$/.test(path)) return ok({ zones: [{ id: "z1", name: "Salle" }],
     tables: st.tableTab ? TABLES.map((t) => t.id === "t1" ? { ...t, tab: { id: "tt1", status: "open", location_id: BON, opened_at: new Date().toISOString(),
       figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) } : t) : TABLES.map((t) => (st.vip && st.vip.has(t.id) ? { ...t, is_vip: true } : t)),
@@ -142,7 +166,10 @@ async function session(label, opts = {}) {
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
     tableTab: !!opts.tableTab, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
-    vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null };
+    vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null,
+    // P23 (JOB 3 PHASE 4a): self-order settings, guest requests, a guest phone on a table
+    so: opts.so ? (opts.so === "not_ready" ? "not_ready" : { ...opts.so }) : null, requests: opts.requests ? JSON.parse(JSON.stringify(opts.requests)) : null,
+    guest: opts.guest ? JSON.parse(JSON.stringify(opts.guest)) : null };
   await ctx.route((u) => u.hostname !== APP_HOST && !u.pathname.startsWith("/api/"), (route) => route.abort());
   await ctx.route((u) => u.pathname.startsWith("/api/"), async (route) => { try {
     const req = route.request(); const u = new URL(req.url()); const p = u.pathname.replace(/^\/api/, ""); if (process.env.BAR_CART_DEBUG && req.method() !== "GET") console.log("  REQ", req.method(), p, JSON.stringify(req.postDataJSON() || {}).slice(0, 160));
@@ -153,7 +180,9 @@ async function session(label, opts = {}) {
     if (req.method() !== "GET" && st.orders) { (st.bodies = st.bodies || []).push({ m: req.method(), p, body: req.postDataJSON() });
       const rm = p.match(/^\/bar\/rounds\/([^/]+)\/(serve|cancel)$/); if (rm) st.orders = st.orders.filter((o) => o.round_id !== rm[1]); }
     let a, status = 200;
-    if (req.method() === "GET") a = answer(p, u.searchParams, st) ?? ok([]);
+    const so = soRoute(req.method(), p, req.method() === "GET" ? null : (req.postDataJSON() || {}), st);
+    if (so) { a = so.a; status = so.status || 200; }
+    else if (req.method() === "GET") a = answer(p, u.searchParams, st) ?? ok([]);
     else if (p === "/shifts/open") { const b = req.postDataJSON() || {}; st.noShift.delete(b.location_id); st.opened = (st.opened || 0) + 1; a = ok({ id: `s-${b.location_id}`, location_id: b.location_id, status: "open" }); }
     // THE BILL (2026-11-23): paid by New Sale's own POST /sales with bar_tab_id. st.pays = those posts.
     else if (p === "/sales" && (req.postDataJSON() || {}).bar_tab_id) { const body = req.postDataJSON(); const tid = body.bar_tab_id;
@@ -1098,6 +1127,92 @@ try {
       check("P22Sb tap → the list: Guinness, Coca + where to set it", JSON.stringify(items) === JSON.stringify(["Bon Guinness", "Bon Coca"]) && /VIP price \(bar\)/.test(await vm.innerText()), JSON.stringify(items));
     }
     check(`${P22} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+  // P23 (JOB 3 PHASE 4a) — the STAFF side of QR self-order, on the deployed bundle:
+  //   P23O Orders: the badge counts guest requests; "📱 Requested · QR" rows on top, VIP first; Accept → POST accept with
+  //        NO body fields (the server prices); Decline → a reason is required, the quick "Sold out" sends { reason }
+  //   P23F floor: a guest table says "📱 … Guest"; its card says a guest phone holds it; End visit → POST end; marker gone
+  //   P23S Set up: self-order OFF → ON (PATCH { enabled: true }) → Send straight to the bar (PATCH { mode }) → 45 / 5 min
+  //        (PATCH { idle_min, confirm_min }) → QR sheet: one QR per table, each an image → New codes (POST new-code)
+  //   P23X a server without the migration → "not switched on on this server yet", no buttons
+  for (const P23 of ["P23O", "P23F", "P23S", "P23X"]) if (want(P23) || want("P23")) {
+    const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
+    const RQ = [{ id: "rqv", source: "qr", created_at: iso(2), visit_id: "gv2", table: { id: "t3", label: "T3" }, is_vip: true, lines: [{ product_id: "bon1", quantity: 2, name: "Bon Castel" }] },
+      { id: "rq1", source: "qr", created_at: iso(6), visit_id: "gv1", table: { id: "t2", label: "T2" }, is_vip: false, lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] }];
+    const SO = { enabled: false, mode: "approve", code: null, idle_min: 30, confirm_min: 5, path: null };
+    const opts = { P23O: { orders: [], requests: RQ }, P23F: { guest: { t2: { visit_id: "gv1", since: iso(12), source: "qr" } } },
+      P23S: { so: SO }, P23X: { so: "not_ready" } }[P23];
+    const { ctx, page, st, errs } = await session(`${P23} self-order staff — ${{ P23O: "Orders requests", P23F: "floor guest", P23S: "settings + QR", P23X: "no migration" }[P23]}`, opts);
+    page.on("dialog", (d) => d.accept().catch(() => {}));
+    await settle(page, BON, 600);
+    const W = (m) => (st.soWrites || []).filter(m);
+    if (P23 === "P23O") {
+      const b = page.locator("#bar-orders-btn");
+      await page.waitForFunction(() => document.querySelector("#bar-orders-btn")?.getAttribute("data-requests") === "2", null, { timeout: 20000 }).catch(() => {});
+      check("P23Oa the Orders badge counts the 2 guest requests (no rounds waiting)", (await b.getAttribute("data-count")) === "2" && (await b.getAttribute("data-requests")) === "2", await b.getAttribute("data-count"));
+      await b.click(); await page.locator(".bar-request-row").first().waitFor({ timeout: 15000 });
+      const rows = await page.locator(".bar-request-row").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-request"), vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
+      check("P23Ob two \"📱 Requested · QR\" rows, the VIP table first, lines named, \"nothing reserved yet\"", rows.length === 2 && rows[0].id === "rqv" && rows[0].vip === "1"
+        && rows.every((r) => /📱 Requested · QR/.test(r.t) && /nothing reserved yet/.test(r.t)) && /2 × Bon Castel/.test(rows[0].t) && /T2: 1 × Bon Guinness/.test(rows[1].t), JSON.stringify(rows));
+      await page.locator('.bar-request-row[data-request="rqv"] .brq-accept').click(); await page.waitForTimeout(900);
+      const acc = W((w) => /\/accept$/.test(w.p));
+      check("P23Oc Accept → ONE POST /bar/guest-requests/rqv/accept with an empty body (no price, no lines from the device)", acc.length === 1
+        && acc[0].p === "/bar/guest-requests/rqv/accept" && JSON.stringify(acc[0].body) === "{}", JSON.stringify(acc));
+      await page.locator('.bar-request-row[data-request="rq1"] .brq-decline').click({ timeout: 15000 });
+      const sub = page.locator('.bar-request-row[data-request="rq1"] button[type="submit"]');
+      const disabled0 = await sub.isDisabled();
+      await page.locator('.bar-request-row[data-request="rq1"] .brq-quick', { hasText: "Sold out" }).click();
+      await sub.click(); await page.waitForTimeout(900);
+      const dec = W((w) => /\/decline$/.test(w.p));
+      check("P23Od Decline: Send is disabled with no reason; \"Sold out\" → POST decline { reason: \"Sold out\" }", disabled0 === true && dec.length === 1
+        && dec[0].p === "/bar/guest-requests/rq1/decline" && JSON.stringify(dec[0].body) === JSON.stringify({ reason: "Sold out" }), JSON.stringify(dec));
+      await page.waitForTimeout(600);
+      check("P23Oe both answered → no request row left, \"No order is waiting.\"", (await page.locator(".bar-request-row").count()) === 0
+        && /No order is waiting/.test(await page.locator("#bar-orders-pop").innerText()), String(await page.locator(".bar-request-row").count()));
+    }
+    if (P23 === "P23F") {
+      const pill = page.locator(".bar-pill", { hasText: "T2" }).first();
+      const pt = (await pill.innerText()).replace(/\s+/g, " ");
+      const p1 = (await page.locator(".bar-pill", { hasText: "T1" }).first().innerText()).replace(/\s+/g, " ");
+      check("P23Fa the floor: T2 \"📱 T2 · Guest\" (data-guest); T1 has no 📱 and says Free", /📱/.test(pt) && /T2 · Guest/.test(pt) && (await pill.getAttribute("data-guest")) === "1"
+        && !/📱/.test(p1) && /Free/.test(p1), `${pt} | ${p1}`);
+      await pill.click(); await page.waitForTimeout(900);
+      const strip = page.locator(".bar-guest-strip");
+      const stt = (await strip.innerText({ timeout: 15000 })).replace(/\s+/g, " ");
+      check("P23Fb T2's card: \"📱 A guest phone holds this table · since …\" + End visit", /A guest phone holds this table · since \d\d:\d\d/.test(stt) && /End visit/.test(stt), stt);
+      await strip.locator(".bar-guest-end").click(); await page.waitForTimeout(1500);
+      const en = W((w) => /\/end$/.test(w.p));
+      const pt2 = (await page.locator(".bar-pill", { hasText: "T2" }).first().innerText()).replace(/\s+/g, " ");
+      check("P23Fc End visit (confirmed) → ONE POST /bar/guest-visits/gv1/end; the floor reloads: T2 Free, no 📱, no strip", en.length === 1 && en[0].p === "/bar/guest-visits/gv1/end"
+        && !/📱/.test(pt2) && /Free/.test(pt2) && (await page.locator(".bar-guest-strip").count()) === 0, `${JSON.stringify(en)} | ${pt2}`);
+    }
+    if (P23 === "P23S" || P23 === "P23X") {
+      await page.getByRole("button", { name: /Set up tables/ }).first().click();
+      const box = page.locator(".bar-self-order"); await box.waitFor({ timeout: 15000 });
+      if (P23 === "P23X") {
+        check("P23Xa no migration → \"Self-order (QR) is not switched on on this server yet.\", no switch", (await box.getAttribute("data-ready")) === "0"
+          && /not switched on on this server yet/.test(await box.innerText()) && (await page.locator("#so-enabled").count()) === 0, await box.innerText());
+      } else {
+        check("P23Sa OFF by default: \"OFF — switch on\", no QR / New codes buttons", (await box.getAttribute("data-enabled")) === "0" && /OFF — switch on/.test(await box.innerText())
+          && (await page.locator("#so-qr-sheet, #so-new-code").count()) === 0, await box.innerText());
+        await page.locator("#so-enabled").click(); await page.waitForTimeout(900);
+        await page.locator('.bar-self-order button[data-mode="auto"]').click(); await page.waitForTimeout(900);
+        await page.locator("#so-idle").fill("45"); await page.locator(".bar-self-order form button[type=submit]").click(); await page.waitForTimeout(900);
+        const ws = W((w) => /\/self-order$/.test(w.p)).map((w) => w.body);
+        check("P23Sb ON → PATCH { enabled: true }; mode → PATCH { mode: \"auto\" }; 45 min → PATCH { idle_min: 45, confirm_min: 5 }", JSON.stringify(ws)
+          === JSON.stringify([{ enabled: true }, { mode: "auto" }, { idle_min: 45, confirm_min: 5 }]) && (await box.getAttribute("data-enabled")) === "1" && (await box.getAttribute("data-mode")) === "auto", JSON.stringify(ws));
+        await page.locator("#so-qr-sheet").click();
+        await page.waitForFunction(() => document.querySelectorAll(".bar-qr-card img").length === 4, null, { timeout: 15000 }).catch(() => {});
+        const cards = await page.locator(".bar-qr-card").evaluateAll((els) => els.map((e) => ({ t: e.getAttribute("data-qr-table"), img: !!e.querySelector("img[src^='data:image/png']") })));
+        check("P23Sc QR sheet: one card per table (T1–T4), each with a QR image", JSON.stringify(cards) === JSON.stringify(["T1", "T2", "T3", "T4"].map((t) => ({ t, img: true }))), JSON.stringify(cards));
+        await page.locator(".bar-qr-sheet button", { hasText: "Close" }).click(); await page.waitForTimeout(300);
+        await page.locator("#so-new-code").click(); await page.waitForTimeout(900);
+        const nc = W((w) => /new-code$/.test(w.p));
+        check("P23Sd New codes (confirmed) → ONE POST …/self-order/new-code; the note says print again", nc.length === 1 && /print the QR codes again/.test(await box.innerText()), JSON.stringify(nc));
+      }
+    }
+    check(`${P23} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }
 } catch (e) {
