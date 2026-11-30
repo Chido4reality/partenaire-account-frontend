@@ -105,7 +105,8 @@ function answer(path, q, st = {}) {
   if (st.tableTab && path === "/bar/tabs/tt1") return ok({ id: "tt1", name: null, status: "open", location_id: BON, table_id: "t1", sale_id: null, pa_sales: null,
     pa_bar_tables: { label: "T1" }, bill_lines: [], approval: null,
     figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 },
-    rounds: [{ id: "r1", round_no: 1, status: "sent", version: 1, total: 1500, pa_bar_round_items: [{ product_id: "bon2", quantity: 1, unit_price: 1500, pa_products: { name: "Bon Guinness" } }] }] });
+    rounds: [{ id: "r1", round_no: 1, status: "sent", version: 1, total: 1500, ...(st.tableTabQr ? { source: "qr", sent_by_name: "Ada" } : {}),   // P24Q: a round from a guest request
+      pa_bar_round_items: [{ product_id: "bon2", quantity: 1, unit_price: 1500, pa_products: { name: "Bon Guinness" } }] }] });
   const tb = path.match(/^\/bar\/tabs\/([^/]+)$/); if (tb) { (st.tabReads = st.tabReads || []).push(tb[1]);
     const named = Object.values(st.named || {}).flat().find((t) => t.id === tb[1]) || {};
     return ok({ id: tb[1], name: named.name || null, status: (st.tabTrue || {})[tb[1]] || "closed", location_id: BON, sale_id: null, pa_sales: null,
@@ -153,7 +154,7 @@ const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHR
 // app's own draft store ({ "<loc>": [items] }), e.g. a cart saved BEFORE the per-line branch field existed;
 // opts.at — the app-wide location at start (default Bonaberri); opts.noShift — locations with no open shift.
 async function session(label, opts = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block" });
+  const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block" });
   await ctx.addInitScript(({ USER, ORG, BON, drafts, at, atName, lang, draftExtra }) => {
     if (sessionStorage.getItem("__cart_init")) return; sessionStorage.setItem("__cart_init", "1");
     localStorage.clear();
@@ -167,7 +168,7 @@ async function session(label, opts = {}) {
   }, { USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
   const st = { delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
-    tableTab: !!opts.tableTab, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
+    tableTab: !!opts.tableTab, tableTabQr: !!opts.tableTabQr, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
     vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null,
     // P23 (JOB 3 PHASE 4a): self-order settings, guest requests, a guest phone on a table
@@ -1244,6 +1245,95 @@ try {
       }
     }
     check(`${P23} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+  // P24 (Phase 4a FIX LIST, Peter 2026-11-30) — on the deployed bundle:
+  //   P24W  a guest with 2 WAITING orders, no tab: the card says "No tab yet." (not "free"); Stop phone orders → an inline
+  //         confirm "Also cancel 2 waiting orders?" TICKED by default → POST end { cancel_waiting: true }
+  //   P24K  the same, unticked → "They stay in Orders" → POST end { cancel_waiting: false }
+  //   P24F  FR: "Pas encore de note." · "Annuler aussi 1 commande en attente ?" · "Arrêter les commandes par téléphone"
+  //   P24Q  a round from a guest request: Orders row + details "📱 QR · accepted by Ada" (a staff round still "sent by");
+  //         the tab card's round says "📱 QR · accepted by Ada"        P24QF the same in French ("acceptée par")
+  //   P24PE / P24PF  the Pause QR orders button fits INSIDE its box and the popover (EN / FR) at 360 px and 1280 px
+  for (const P24 of ["P24W", "P24K", "P24F", "P24Q", "P24QF", "P24PE", "P24PF"]) if (want(P24) || want("P24")) {
+    const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
+    const fr = P24 === "P24F" || P24 === "P24QF" || P24 === "P24PF";
+    const line = (name, q, price) => ({ product_id: "bon1", quantity: q, unit_price: price, line_total: q * price, name, name_en: null, unit: "piece" });
+    const ORD = [
+      { round_id: "rq1", round_no: 1, version: 0, total: 2000, created_at: iso(4), sent_by_name: "Ada", source: "qr", is_vip: false,
+        tab: { id: "tt1", kind: "table", name: null, status: "open", waiter_name: "Ada", sale_version: null }, table: { id: "t1", label: "T1", zone: null }, lines: [line("Bon Castel", 2, 1000)] },
+      { round_id: "rs1", round_no: 1, version: 0, total: 600, created_at: iso(2), sent_by_name: "Bob", source: "staff", is_vip: false,
+        tab: { id: "nj", kind: "named", name: "Jo", status: "open", waiter_name: "Bob", sale_version: null }, table: null, lines: [line("Bon Coca", 1, 600)] },
+    ];
+    const waiting = P24 === "P24F" ? 1 : 2;
+    const opts = (P24 === "P24Q" || P24 === "P24QF") ? { orders: ORD, tableTab: true, tableTabQr: true, lang: fr ? "fr" : "en" }
+      : (P24 === "P24PE" || P24 === "P24PF") ? { orders: [], requests: [{ id: "rq1", source: "qr", created_at: iso(3), visit_id: "gv1", table: { id: "t2", label: "T2" }, is_vip: false,
+          lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] }], soPause: { paused: false, paused_at: null, paused_by_name: null }, lang: fr ? "fr" : "en" }
+      : { guest: { t2: { visit_id: "gv1", since: iso(12), source: "qr", waiting } }, lang: fr ? "fr" : "en" };
+    const { ctx, page, st, errs } = await session(`${P24} fix list — ${{ P24W: "waiting orders: cancel", P24K: "waiting orders: keep", P24F: "FR guest card", P24Q: "QR rounds (EN)", P24QF: "QR rounds (FR)", P24PE: "pause button fits (EN)", P24PF: "pause button fits (FR)" }[P24]}`, opts);
+    const dialogs = [];
+    page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+    await settle(page, BON, 600);
+    const W = (m) => (st.soWrites || []).filter(m);
+    if (P24 === "P24W" || P24 === "P24K" || P24 === "P24F") {
+      await page.locator(".bar-pill", { hasText: "T2" }).first().click(); await page.waitForTimeout(900);
+      const card = (await page.locator(".bar-side-card").innerText({ timeout: 15000 })).replace(/\s+/g, " ");
+      const noTab = fr ? /Pas encore de note\./ : /No tab yet\./, freeTxt = fr ? /Cette table est libre/ : /This table is free/;
+      check(`${P24}a a guest holds T2 with no tab → "${fr ? "Pas encore de note." : "No tab yet."}", not "free"`, noTab.test(card) && !freeTxt.test(card), card.slice(0, 300));
+      await page.locator(".bar-guest-end").click(); await page.waitForTimeout(500);
+      const box = page.locator(".bar-guest-confirm");
+      const bt = (await box.innerText({ timeout: 10000 })).replace(/\s+/g, " ");
+      const ticked = await page.locator(".bar-guest-cancel-waiting").isChecked();
+      const want1 = fr ? `Annuler aussi ${waiting} commande${waiting === 1 ? "" : "s"} en attente ?` : `Also cancel ${waiting} waiting order${waiting === 1 ? "" : "s"}?`;
+      const stopQ = fr ? "Arrêter les commandes par téléphone pour cette table ?" : "Stop phone orders for this table?";
+      check(`${P24}b no browser dialog; the inline confirm asks "${want1}" TICKED by default + the stop question + "${fr ? "La note reste ouverte" : "The tab stays open"}"`,
+        dialogs.length === 0 && bt.includes(want1) && bt.includes(stopQ) && (fr ? /La note reste ouverte — encaissez comme d'habitude\./ : /The tab stays open — take payment as usual\./).test(bt) && ticked === true, bt);
+      if (P24 === "P24K") {
+        await page.locator(".bar-guest-cancel-waiting").uncheck();
+        check("P24Kc unticked → \"They stay in Orders — you can still accept or decline them.\"", /They stay in Orders — you can still accept or decline them\./.test(await box.innerText()), await box.innerText());
+      }
+      await page.locator(".bar-guest-confirm-yes").click(); await page.waitForTimeout(1500);
+      const en = W((w) => /\/end$/.test(w.p));
+      const body = JSON.stringify({ cancel_waiting: P24 !== "P24K" });
+      check(`${P24}d Stop phone orders → ONE POST /bar/guest-visits/gv1/end ${body}; the strip is gone`, en.length === 1 && en[0].p === "/bar/guest-visits/gv1/end"
+        && JSON.stringify(en[0].body) === body && (await page.locator(".bar-guest-strip").count()) === 0, JSON.stringify(en));
+    }
+    if (P24 === "P24Q" || P24 === "P24QF") {
+      const acc = fr ? "📱 QR · acceptée par Ada" : "📱 QR · accepted by Ada", sent = fr ? "envoyée par Bob" : "sent by Bob";
+      await page.locator("#bar-orders-btn").click(); await page.locator(".bar-order-row").first().waitFor({ timeout: 15000 });
+      const rows = await page.locator(".bar-order-row").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-round"), t: e.innerText.replace(/\s+/g, " ") })));
+      const q = rows.find((r) => r.id === "rq1"), s = rows.find((r) => r.id === "rs1");
+      check(`${P24}a Orders rows: the guest round says "${acc}" (no "sent by"); the staff round still "${sent}"`, !!q && q.t.includes(acc) && !/sent by|envoyée par/.test(q.t)
+        && !!s && s.t.includes(sent), JSON.stringify(rows));
+      await page.locator('.bar-order-row[data-round="rq1"]').click(); await page.waitForTimeout(500);
+      const det = (await page.locator(".bar-order-details").innerText()).replace(/\s+/g, " ");
+      check(`${P24}b details of the guest round: "${acc}", no "Sent by"`, det.includes(acc) && !/Sent by|Envoyée par/.test(det), det.slice(0, 260));
+      await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+      await page.locator(".bar-pill", { hasText: "T1" }).first().click(); await page.waitForTimeout(1200);
+      const tag = page.locator(".bar-round-qr");
+      const tt = (await tag.count()) ? (await tag.first().innerText()).replace(/\s+/g, " ") : "";
+      check(`${P24}c the tab card's round 1 says "${acc}"`, tt === acc, tt || "(no .bar-round-qr)");
+    }
+    if (P24 === "P24PE" || P24 === "P24PF") {
+      const fits = [];
+      for (const vp of [{ width: 360, height: 740 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(vp); await page.waitForTimeout(400);
+        await page.locator("#bar-orders-btn").click(); await page.locator(".bar-so-pause").waitFor({ timeout: 15000 });
+        for (const paused of [false, true]) {
+          if (paused) { await page.locator("#bar-so-pause-btn").click(); await page.waitForFunction(() => document.querySelector(".bar-so-pause")?.getAttribute("data-paused") === "1", null, { timeout: 10000 }).catch(() => {}); }
+          const m = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const b = r("#bar-so-pause-btn"), x = r(".bar-so-pause"), p = r("#bar-orders-pop");
+            const el = document.querySelector("#bar-so-pause-btn");
+            return { b: [b.left, b.right], x: [x.left, x.right], p: [p.left, p.right], sw: el.scrollWidth, cw: el.clientWidth, text: el.innerText.replace(/\s+/g, " ") }; });
+          fits.push({ vp: vp.width, paused, ok: m.b[0] >= m.x[0] - 0.5 && m.b[1] <= m.x[1] + 0.5 && m.x[1] <= m.p[1] + 0.5 && m.sw <= m.cw + 1, ...m });
+        }
+        await page.locator("#bar-so-pause-btn").click(); await page.waitForTimeout(600);   // resume for the next width
+        await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+      }
+      const want1 = fr ? /Mettre en pause les commandes QR/ : /Pause QR orders/;
+      check(`${P24}a the ${fr ? "FR" : "EN"} pause / resume button stays inside its box and the popover at 360 and 1280 px (no text cut)`,
+        fits.length === 4 && fits.every((f) => f.ok) && want1.test(fits[0].text), JSON.stringify(fits.map((f) => ({ vp: f.vp, paused: f.paused, ok: f.ok, b: f.b.map(Math.round), x: f.x.map(Math.round), sw: f.sw, cw: f.cw }))));
+    }
+    check(`${P24} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }
 } catch (e) {

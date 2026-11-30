@@ -49,6 +49,11 @@ const where = (lang, o) => o.table ? [o.table.label, o.table.zone].filter(Boolea
 const lineName = (lang, l) => (lang === "en" && l.name_en) || l.name || "?";
 const qty = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000));
 const sourceWord = (lang, s) => ({ staff: L(lang, "staff", "serveur"), qr: "QR", pad: "pad" })[s] || s;
+// FIX LIST #2 (Peter 2026-11-30): a round from a guest request → "📱 QR · accepted by Ada"; a staff round → "sent by Ada"
+export const isGuestRound = (o) => !!o && (o.source === "qr" || o.source === "pad");
+export const byText = (lang, o, cap = false) => isGuestRound(o)
+  ? `📱 ${sourceWord(lang, o.source)} · ${L(lang, "accepted by", "acceptée par")} ${o.sent_by_name || "?"}`
+  : `${cap ? L(lang, "Sent by", "Envoyée par") : L(lang, "sent by", "envoyée par")} ${o.sent_by_name || "?"}`;
 
 const POP_CSS = `
 #bar-orders-pop{position:fixed;top:0;left:-9999px;width:460px;max-width:calc(100vw - 16px);z-index:1200;display:flex;flex-direction:column;
@@ -205,10 +210,10 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
             <h3>{o.is_vip && <span title="VIP">👑 VIP · </span>}{where(lang, o)} — {L(lang, "Round", "Tournée")} {o.round_no}</h3>
           </div>
           <div className="bod-meta">
-            {L(lang, "Sent by", "Envoyée par")} {o.sent_by_name || "?"} · {whenText(lang, o.created_at)} · <span className="bar-order-age" style={{ color: min >= RED_MIN ? "#b91c1c" : min >= AMBER_MIN ? "#b45309" : "#4b5563", fontWeight: 700 }}>
+            <span className="bod-by" data-source={o.source}>{byText(lang, o, true)}</span> · {whenText(lang, o.created_at)} · <span className="bar-order-age" style={{ color: min >= RED_MIN ? "#b91c1c" : min >= AMBER_MIN ? "#b45309" : "#4b5563", fontWeight: 700 }}>
               {L(lang, "waiting", "attend depuis")} {ageText(lang, min)}</span>
             {stale && <span className="bor-stale" style={{ marginLeft: 6, padding: "0 7px", borderRadius: 999, background: "#fee2e2", color: "#991b1b", fontSize: 11, fontWeight: 800 }}>{L(lang, "STALE", "ANCIENNE")}</span>}
-            {" "}· {sourceWord(lang, o.source)}{o.tab?.waiter_name ? <> · {L(lang, "waiter", "serveur")} {o.tab.waiter_name}</> : null}
+            {isGuestRound(o) ? null : <>{" "}· {sourceWord(lang, o.source)}</>}{o.tab?.waiter_name ? <> · {L(lang, "waiter", "serveur")} {o.tab.waiter_name}</> : null}
           </div>
           {stale && <div className="bod-meta" style={{ color: "#991b1b", marginTop: 4 }}>{L(lang, "Waiting far too long — probably forgotten. Serve it or cancel it.", "Attend depuis bien trop longtemps — sans doute oubliée. Servez-la ou annulez-la.")}</div>}
           <ul className="bod-lines">
@@ -282,7 +287,7 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
             <button type="button" key={x.round_id} className={`bar-order-row${x.is_vip ? " is-vip" : ""}`} data-round={x.round_id} data-vip={x.is_vip ? "1" : "0"}
               data-stale={stale ? "1" : "0"} onClick={() => { setSel(x.round_id); setCancelling(false); setNote(null); }}>
               <span className="bor-what">{x.is_vip && <span className="bor-vip">👑 VIP · </span>}{where(lang, x)} — {L(lang, "Round", "Tournée")} {x.round_no}{lang === "en" ? ":" : " :"} {what}</span>
-              <span className="bor-sub">{fmt(x.total)} · {L(lang, "sent by", "envoyée par")} {x.sent_by_name || "?"} · <span className="bar-order-age" style={{ color: ageColor(min), fontWeight: 700 }}>
+              <span className="bor-sub">{fmt(x.total)} · <span className="bor-by" data-source={x.source}>{byText(lang, x)}</span> · <span className="bar-order-age" style={{ color: ageColor(min), fontWeight: 700 }}>
                 {L(lang, "waiting", "attend depuis")} {ageText(lang, min)}</span>{stale && <span className="bor-stale">{L(lang, "STALE", "ANCIENNE")}</span>}</span>
             </button>
           );

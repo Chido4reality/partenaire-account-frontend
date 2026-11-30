@@ -24,26 +24,53 @@ const errText = (lang, e) => {
 const hhmm = (lang, iso) => { try { return new Date(iso).toLocaleTimeString(lang === "en" ? "en-GB" : "fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: SHOP_TZ }); } catch { return ""; } };
 export const guestOrderUrl = (code, tableId) => `${window.location.origin}/order/${code}${tableId ? `?t=${tableId}` : ""}`;
 
+const STOP_Q = (lang) => L(lang, "Stop phone orders for this table? The guest's phone can no longer order. The tab stays open — take payment as usual.",
+  "Arrêter les commandes par téléphone pour cette table ? Le téléphone du client ne peut plus commander. La note reste ouverte — encaissez comme d'habitude.");
+// "Also cancel 2 waiting orders?" — FIX LIST #1 (Peter 2026-11-30): default YES; unticked = they stay in Orders to accept
+export const alsoCancelText = (lang, n) => (lang === "en" ? `Also cancel ${n} waiting order${n === 1 ? "" : "s"}?`
+  : `Annuler aussi ${n} commande${n === 1 ? "" : "s"} en attente ?`);
 export function GuestStrip({ lang, guest, onEnded }) {
   const qc = useQueryClient();
   const [err, setErr] = useState(null);
+  const [asking, setAsking] = useState(false);     // the inline confirm (only when requests are waiting)
+  const [cancelWaiting, setCancelWaiting] = useState(true);
   const end = useMutation({
-    mutationFn: () => api.post(`/bar/guest-visits/${guest.visit_id}/end`, {}).then((r) => r.data?.data),
-    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ["bar-floor"] }); if (onEnded) onEnded(); },
+    mutationFn: (body) => api.post(`/bar/guest-visits/${guest.visit_id}/end`, body).then((r) => r.data?.data),
+    onSuccess: () => { setErr(null); setAsking(false); qc.invalidateQueries({ queryKey: ["bar-floor"] }); qc.invalidateQueries({ queryKey: ["bar-orders"] });
+      qc.invalidateQueries({ queryKey: ["bar-orders-summary"] }); if (onEnded) onEnded(); },
     onError: (e) => setErr(errText(lang, e)),
   });
   if (!guest) return null;
+  const waiting = Number(guest.waiting) || 0;
+  const onStop = () => {
+    if (waiting > 0) { setCancelWaiting(true); setAsking(true); return; }
+    if (window.confirm(STOP_Q(lang))) end.mutate({});
+  };
   return (
     <div className="bar-guest-strip" data-visit={guest.visit_id} role="status"
       style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", borderRadius: 10, border: "1.5px dashed #2563eb", background: "#eff6ff", color: "#1e3a8a", fontSize: 14 }}>
       <span>📱 {L(lang, "A guest phone holds this table", "Un téléphone client tient cette table")} · {L(lang, "since", "depuis")} {hhmm(lang, guest.since)}{guest.source === "pad" ? " · pad" : ""}</span>
       <span style={{ marginLeft: "auto", display: "grid", justifyItems: "end", gap: 2 }}>
         <button type="button" className="bar-guest-end bar-cbtn" disabled={end.isPending} style={{ minHeight: 36 }}
-          onClick={() => { if (window.confirm(L(lang, "Stop phone orders for this table? The guest's phone can no longer order. The tab stays open — take payment as usual.",
-            "Arrêter les commandes par téléphone pour cette table ? Le téléphone du client ne peut plus commander. La note reste ouverte — encaissez comme d'habitude."))) end.mutate(); }}>
+          onClick={onStop}>
           {end.isPending ? "⏳" : L(lang, "Stop phone orders", "Arrêter les commandes par téléphone")}</button>
         <small className="bar-guest-end-note" style={{ fontSize: 12, opacity: 0.85 }}>{L(lang, "The tab stays open — take payment as usual.", "La note reste ouverte — encaissez comme d'habitude.")}</small>
       </span>
+      {asking && (
+        <div className="bar-guest-confirm" role="dialog" aria-label={L(lang, "Stop phone orders", "Arrêter les commandes par téléphone")}
+          style={{ width: "100%", display: "grid", gap: 8, padding: 10, borderRadius: 10, background: "#fff", border: "1.5px solid #2563eb", color: "#13203a" }}>
+          <div>{STOP_Q(lang)}</div>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
+            <input type="checkbox" className="bar-guest-cancel-waiting" checked={cancelWaiting} onChange={(e) => setCancelWaiting(e.target.checked)} style={{ width: 20, height: 20 }} />
+            {alsoCancelText(lang, waiting)}</label>
+          {!cancelWaiting && <div style={{ fontSize: 12, opacity: 0.8 }}>{L(lang, "They stay in Orders — you can still accept or decline them.", "Elles restent dans Commandes — vous pouvez encore les accepter ou les refuser.")}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="bar-guest-confirm-yes bar-cmain" disabled={end.isPending} style={{ minHeight: 40, whiteSpace: "normal" }}
+              onClick={() => end.mutate({ cancel_waiting: cancelWaiting })}>{end.isPending ? "⏳" : L(lang, "Stop phone orders", "Arrêter les commandes par téléphone")}</button>
+            <button type="button" className="bar-guest-confirm-back bar-cbtn" disabled={end.isPending} style={{ minHeight: 40 }} onClick={() => setAsking(false)}>{L(lang, "Back", "Retour")}</button>
+          </div>
+        </div>
+      )}
       {err && <span role="alert" style={{ color: "#b91c1c", width: "100%" }}>{err}</span>}
     </div>
   );
@@ -163,7 +190,8 @@ export function PauseToggle({ lang, barId, so, isOnline }) {
         background: p ? "rgba(245,158,11,.12)" : "transparent" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontWeight: 700 }}>📱 {p ? L(lang, "QR orders paused", "Commandes QR en pause") : L(lang, "QR orders on", "Commandes QR actives")}</span>
-        <button type="button" id="bar-so-pause-btn" className="bar-cbtn" aria-pressed={p} disabled={flip.isPending} style={{ marginLeft: "auto", minHeight: 36 }}
+        <button type="button" id="bar-so-pause-btn" className="bar-cbtn" aria-pressed={p} disabled={flip.isPending}
+          style={{ marginLeft: "auto", minHeight: 36, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "center", lineHeight: 1.25, boxSizing: "border-box" }}
           onClick={() => flip.mutate(!p)}>
           {flip.isPending ? "⏳" : p ? `▶ ${L(lang, "Resume QR orders", "Reprendre les commandes QR")}` : `⏸ ${L(lang, "Pause QR orders", "Mettre en pause les commandes QR")}`}</button>
       </div>
