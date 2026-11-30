@@ -1,6 +1,9 @@
 // SELF-ORDER (JOB 3 PHASE 4a, Peter 2026-11-29; plan be-orange docs/JOB3_PHASE4_PLAN_self_order.md) — the STAFF side.
-//   GuestStrip      — on a table card when a guest phone holds the table: "📱 Guest at this table since 20:14" + End visit
-//                     (POST /bar/guest-visits/:id/end). Ending a visit stops the PHONE only — the tab stays for staff.
+//   GuestStrip      — on a table card when a guest phone holds the table: "📱 Guest at this table since 20:14" + "Stop phone
+//                     orders" (was "End visit", Peter 2026-11-30; POST /bar/guest-visits/:id/end). Stops the PHONE only —
+//                     the tab stays for staff ("The tab stays open — take payment as usual." under the button).
+//   PauseToggle     — in the Orders popover (owner / manager / cashier of the branch): "Pause QR orders" / "Resume QR
+//                     orders" (POST /bar/:loc/self-order/pause). Paused: guests keep the menu + their tab, cannot send.
 //   SelfOrderSetup  — owner / manager, per branch, OFF by default: on/off · Staff approval / Auto-send · "Are you still
 //                     there?" after N min, answer within M min (30 / 5) · New codes (every printed QR stops working, open
 //                     visits end) · the QR sheet to print (one QR per table: …/order/<code>?t=<table id>).
@@ -34,9 +37,13 @@ export function GuestStrip({ lang, guest, onEnded }) {
     <div className="bar-guest-strip" data-visit={guest.visit_id} role="status"
       style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", borderRadius: 10, border: "1.5px dashed #2563eb", background: "#eff6ff", color: "#1e3a8a", fontSize: 14 }}>
       <span>📱 {L(lang, "A guest phone holds this table", "Un téléphone client tient cette table")} · {L(lang, "since", "depuis")} {hhmm(lang, guest.since)}{guest.source === "pad" ? " · pad" : ""}</span>
-      <button type="button" className="bar-guest-end bar-cbtn" disabled={end.isPending} style={{ marginLeft: "auto", minHeight: 36 }}
-        onClick={() => { if (window.confirm(L(lang, "End this guest visit? Their phone stops ordering; the tab stays open for you.", "Terminer la visite du client ? Son téléphone ne peut plus commander ; la note reste ouverte pour vous."))) end.mutate(); }}>
-        {end.isPending ? "⏳" : L(lang, "End visit", "Terminer la visite")}</button>
+      <span style={{ marginLeft: "auto", display: "grid", justifyItems: "end", gap: 2 }}>
+        <button type="button" className="bar-guest-end bar-cbtn" disabled={end.isPending} style={{ minHeight: 36 }}
+          onClick={() => { if (window.confirm(L(lang, "Stop phone orders for this table? The guest's phone can no longer order. The tab stays open — take payment as usual.",
+            "Arrêter les commandes par téléphone pour cette table ? Le téléphone du client ne peut plus commander. La note reste ouverte — encaissez comme d'habitude."))) end.mutate(); }}>
+          {end.isPending ? "⏳" : L(lang, "Stop phone orders", "Arrêter les commandes par téléphone")}</button>
+        <small className="bar-guest-end-note" style={{ fontSize: 12, opacity: 0.85 }}>{L(lang, "The tab stays open — take payment as usual.", "La note reste ouverte — encaissez comme d'habitude.")}</small>
+      </span>
       {err && <span role="alert" style={{ color: "#b91c1c", width: "100%" }}>{err}</span>}
     </div>
   );
@@ -117,8 +124,8 @@ export function SelfOrderSetup({ lang, barId, tables = [] }) {
           <input id="so-confirm" type="number" min={1} max={30} step={1} required value={conf} onChange={(e) => setConf(e.target.value)} style={{ width: 56, padding: 6, borderRadius: 8 }} /> min</label>
         <button type="submit" style={{ ...btn, fontSize: 13, padding: "6px 10px" }} disabled={busy || (String(s.idle_min) === idle && String(s.confirm_min) === conf)}>{L(lang, "Save", "Enregistrer")}</button>
       </form>
-      <div style={{ fontSize: 12, opacity: 0.7 }}>{L(lang, "A visit ends: when the bill is paid, when staff tap “End visit”, or with no answer. The tab stays open for you.",
-        "Une visite se termine : quand l'addition est payée, quand le personnel touche « Terminer la visite », ou sans réponse. La note reste ouverte pour vous.")}</div>
+      <div style={{ fontSize: 12, opacity: 0.7 }}>{L(lang, "Phone orders stop: when the bill is paid, when staff tap “Stop phone orders”, or with no answer. The tab stays open for you.",
+        "Les commandes par téléphone s'arrêtent : quand l'addition est payée, quand le personnel touche « Arrêter les commandes par téléphone », ou sans réponse. La note reste ouverte pour vous.")}</div>
       {s.code && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" id="so-qr-sheet" style={btn} disabled={!tables.length} onClick={() => setSheet(true)}>🖨 {L(lang, "Print the table QR codes", "Imprimer les QR des tables")}</button>
@@ -130,6 +137,41 @@ export function SelfOrderSetup({ lang, barId, tables = [] }) {
       )}
       {note && <div role="status" style={{ fontSize: 13, color: note.ok ? "#86efac" : "#fca5a5" }}>{note.text}</div>}
       {sheet && s.code && <QrSheet lang={lang} code={s.code} tables={tables} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+// "Pause QR orders" / "Resume QR orders" — shown in the Orders popover only while QR orders are ON at the branch (the
+// server sends `self_order` then). The server enforces the pause (guests get 409 self_order_paused) and logs who + when.
+export function PauseToggle({ lang, barId, so, isOnline }) {
+  const qc = useQueryClient();
+  const [err, setErr] = useState(null);
+  const flip = useMutation({
+    mutationFn: (paused) => {
+      if (!isOnline) { const e = new Error("offline"); e.offline = true; throw e; }
+      return api.post(`/bar/${barId}/self-order/pause`, { paused }).then((r) => r.data?.data);
+    },
+    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ["bar-orders", barId] }); qc.invalidateQueries({ queryKey: ["bar-self-order", barId] }); },
+    onError: (e) => { setErr(e.offline ? L(lang, "No connection — nothing was changed.", "Pas de connexion — rien n'a été changé.") : errText(lang, e));
+      qc.invalidateQueries({ queryKey: ["bar-orders", barId] }); },
+  });
+  if (!so) return null;
+  const p = so.paused === true;
+  return (
+    <div className="bar-so-pause" data-paused={p ? "1" : "0"} role="group" aria-label={L(lang, "QR orders", "Commandes QR")}
+      style={{ display: "grid", gap: 4, padding: "8px 10px", marginBottom: 8, borderRadius: 10, border: `1.5px solid ${p ? "#f59e0b" : "rgba(148,163,184,.35)"}`,
+        background: p ? "rgba(245,158,11,.12)" : "transparent" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontWeight: 700 }}>📱 {p ? L(lang, "QR orders paused", "Commandes QR en pause") : L(lang, "QR orders on", "Commandes QR actives")}</span>
+        <button type="button" id="bar-so-pause-btn" className="bar-cbtn" aria-pressed={p} disabled={flip.isPending} style={{ marginLeft: "auto", minHeight: 36 }}
+          onClick={() => flip.mutate(!p)}>
+          {flip.isPending ? "⏳" : p ? `▶ ${L(lang, "Resume QR orders", "Reprendre les commandes QR")}` : `⏸ ${L(lang, "Pause QR orders", "Mettre en pause les commandes QR")}`}</button>
+      </div>
+      {p && <div className="bar-so-pause-note" style={{ fontSize: 12, opacity: 0.9 }}>
+        {so.paused_by_name ? `${L(lang, "Paused by", "Mise en pause par")} ${so.paused_by_name}` : L(lang, "Paused", "En pause")}{so.paused_at ? ` · ${hhmm(lang, so.paused_at)}` : ""}
+        {" — "}{L(lang, "guests see “We're busy — please order with a waiter”. Orders already waiting stay here.",
+          "les clients voient « Nous sommes très occupés — merci de commander auprès d'un serveur ». Les commandes déjà en attente restent ici.")}</div>}
+      {err && <div role="alert" style={{ fontSize: 12, color: "#fca5a5" }}>{err}</div>}
     </div>
   );
 }

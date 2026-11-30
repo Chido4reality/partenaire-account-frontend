@@ -64,8 +64,11 @@ const TABLES = Array.from({ length: 4 }, (_, i) => ({ id: `t${i + 1}`, label: `T
 // (st.requests, in the server's order: VIP first) and a guest phone on a table (st.guest = { t2: { visit_id, since, source } }).
 // Every write here is recorded in st.soWrites { m, p, body }.
 function soRoute(method, p, body, st) {
-  if (!st.so && !st.requests && !st.guest) return null;
+  if (!st.so && !st.requests && !st.guest && !st.soPause) return null;
   const rec = () => (st.soWrites = st.soWrites || []).push({ m: method, p, body });
+  // 4a follow-up (Peter 2026-11-30): Pause / Resume QR orders — st.soPause = the self_order block the Orders list carries
+  if (st.soPause && method === "POST" && /^\/bar\/[^/]+\/self-order\/pause$/.test(p)) { rec();
+    st.soPause = { paused: body.paused === true, paused_at: new Date().toISOString(), paused_by_name: "Ada" }; return { a: ok({ ...st.soPause, already: false }) }; }
   if (st.so && /^\/bar\/[^/]+\/self-order$/.test(p)) {
     if (st.so === "not_ready") return { status: 409, a: { success: false, code: "self_order_not_ready", message_en: "Self-order is not switched on on this server yet." } };
     if (method === "GET") return { a: ok(st.so) };
@@ -90,7 +93,7 @@ function answer(path, q, st = {}) {
   if (st.orders && /^\/bar\/[^/]+\/orders\/summary$/.test(path)) return ok({ count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length,
     latest_at: st.orders.reduce((m, o) => (!m || o.created_at > m ? o.created_at : m), null), ...((st.requests || []).length ? { requests_count: st.requests.length } : {}) });
   if (st.orders && /^\/bar\/[^/]+\/orders$/.test(path)) return ok({ orders: st.orders, count: st.orders.length, vip_count: st.orders.filter((o) => o.is_vip).length,
-    ...((st.requests || []).length ? { requests: st.requests } : {}) });
+    ...((st.requests || []).length ? { requests: st.requests } : {}), ...(st.soPause ? { self_order: st.soPause } : {}) });
   // P20 (JOB 3 PHASE 2): the branch's finished products come from st.finished (marks change with the writes below)
   if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) { const ids = [...new Set([...st.finished.manual.map((m) => m.product_id), ...st.finished.stock])];
     return ok({ ...st.finished, products: ids.map((id) => ALL.find((p) => p.id === id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, name_en: null })) }); }
@@ -168,7 +171,7 @@ async function session(label, opts = {}) {
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
     vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null,
     // P23 (JOB 3 PHASE 4a): self-order settings, guest requests, a guest phone on a table
-    so: opts.so ? (opts.so === "not_ready" ? "not_ready" : { ...opts.so }) : null, requests: opts.requests ? JSON.parse(JSON.stringify(opts.requests)) : null,
+    so: opts.so ? (opts.so === "not_ready" ? "not_ready" : { ...opts.so }) : null, soPause: opts.soPause ? { ...opts.soPause } : null, requests: opts.requests ? JSON.parse(JSON.stringify(opts.requests)) : null,
     guest: opts.guest ? JSON.parse(JSON.stringify(opts.guest)) : null };
   await ctx.route((u) => u.hostname !== APP_HOST && !u.pathname.startsWith("/api/"), (route) => route.abort());
   await ctx.route((u) => u.pathname.startsWith("/api/"), async (route) => { try {
@@ -1136,15 +1139,19 @@ try {
   //   P23S Set up: self-order OFF → ON (PATCH { enabled: true }) → Send straight to the bar (PATCH { mode }) → 45 / 5 min
   //        (PATCH { idle_min, confirm_min }) → QR sheet: one QR per table, each an image → New codes (POST new-code)
   //   P23X a server without the migration → "not switched on on this server yet", no buttons
-  for (const P23 of ["P23O", "P23F", "P23S", "P23X"]) if (want(P23) || want("P23")) {
+  //   P23P (4a follow-up, Peter 2026-11-30) Orders popover: "⏸ Pause QR orders" → POST …/self-order/pause { paused: true } →
+  //        "QR orders paused · Paused by Ada · hh:mm" + what guests see; the waiting request stays; "▶ Resume" → { paused: false }.
+  //        P23O (no self_order in the answer) shows NO toggle.
+  for (const P23 of ["P23O", "P23F", "P23S", "P23X", "P23P"]) if (want(P23) || want("P23")) {
     const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
     const RQ = [{ id: "rqv", source: "qr", created_at: iso(2), visit_id: "gv2", table: { id: "t3", label: "T3" }, is_vip: true, lines: [{ product_id: "bon1", quantity: 2, name: "Bon Castel" }] },
       { id: "rq1", source: "qr", created_at: iso(6), visit_id: "gv1", table: { id: "t2", label: "T2" }, is_vip: false, lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] }];
     const SO = { enabled: false, mode: "approve", code: null, idle_min: 30, confirm_min: 5, path: null };
     const opts = { P23O: { orders: [], requests: RQ }, P23F: { guest: { t2: { visit_id: "gv1", since: iso(12), source: "qr" } } },
-      P23S: { so: SO }, P23X: { so: "not_ready" } }[P23];
-    const { ctx, page, st, errs } = await session(`${P23} self-order staff — ${{ P23O: "Orders requests", P23F: "floor guest", P23S: "settings + QR", P23X: "no migration" }[P23]}`, opts);
-    page.on("dialog", (d) => d.accept().catch(() => {}));
+      P23S: { so: SO }, P23X: { so: "not_ready" }, P23P: { orders: [], requests: [RQ[1]], soPause: { paused: false, paused_at: null, paused_by_name: null } } }[P23];
+    const { ctx, page, st, errs } = await session(`${P23} self-order staff — ${{ P23O: "Orders requests", P23F: "floor guest", P23S: "settings + QR", P23X: "no migration", P23P: "pause QR orders" }[P23]}`, opts);
+    const dialogs = [];
+    page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
     await settle(page, BON, 600);
     const W = (m) => (st.soWrites || []).filter(m);
     if (P23 === "P23O") {
@@ -1153,6 +1160,7 @@ try {
       check("P23Oa the Orders badge counts the 2 guest requests (no rounds waiting)", (await b.getAttribute("data-count")) === "2" && (await b.getAttribute("data-requests")) === "2", await b.getAttribute("data-count"));
       await b.click(); await page.locator(".bar-request-row").first().waitFor({ timeout: 15000 });
       const rows = await page.locator(".bar-request-row").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-request"), vip: e.getAttribute("data-vip"), t: e.innerText.replace(/\s+/g, " ") })));
+      check("P23Ob0 no self_order in the answer → NO pause toggle", (await page.locator(".bar-so-pause").count()) === 0, String(await page.locator(".bar-so-pause").count()));
       check("P23Ob two \"📱 Requested · QR\" rows, the VIP table first, lines named, \"nothing reserved yet\"", rows.length === 2 && rows[0].id === "rqv" && rows[0].vip === "1"
         && rows.every((r) => /📱 Requested · QR/.test(r.t) && /nothing reserved yet/.test(r.t)) && /2 × Bon Castel/.test(rows[0].t) && /T2: 1 × Bon Guinness/.test(rows[1].t), JSON.stringify(rows));
       await page.locator('.bar-request-row[data-request="rqv"] .brq-accept').click(); await page.waitForTimeout(900);
@@ -1180,12 +1188,35 @@ try {
       await pill.click(); await page.waitForTimeout(900);
       const strip = page.locator(".bar-guest-strip");
       const stt = (await strip.innerText({ timeout: 15000 })).replace(/\s+/g, " ");
-      check("P23Fb T2's card: \"📱 A guest phone holds this table · since …\" + End visit", /A guest phone holds this table · since \d\d:\d\d/.test(stt) && /End visit/.test(stt), stt);
+      check("P23Fb T2's card: \"📱 A guest phone holds this table · since …\" + \"Stop phone orders\" + \"The tab stays open — take payment as usual.\" (no \"End visit\")",
+        /A guest phone holds this table · since \d\d:\d\d/.test(stt) && /Stop phone orders/.test(stt) && /The tab stays open — take payment as usual\./.test(stt) && !/End visit/.test(stt), stt);
       await strip.locator(".bar-guest-end").click(); await page.waitForTimeout(1500);
       const en = W((w) => /\/end$/.test(w.p));
       const pt2 = (await page.locator(".bar-pill", { hasText: "T2" }).first().innerText()).replace(/\s+/g, " ");
-      check("P23Fc End visit (confirmed) → ONE POST /bar/guest-visits/gv1/end; the floor reloads: T2 Free, no 📱, no strip", en.length === 1 && en[0].p === "/bar/guest-visits/gv1/end"
+      check("P23Fd the confirm asks to stop phone orders for this table and says the tab stays open", dialogs.length === 1
+        && /^Stop phone orders for this table\?/.test(dialogs[0]) && /The tab stays open — take payment as usual\./.test(dialogs[0]), JSON.stringify(dialogs));
+      check("P23Fc Stop phone orders (confirmed) → ONE POST /bar/guest-visits/gv1/end; the floor reloads: T2 Free, no 📱, no strip", en.length === 1 && en[0].p === "/bar/guest-visits/gv1/end"
         && !/📱/.test(pt2) && /Free/.test(pt2) && (await page.locator(".bar-guest-strip").count()) === 0, `${JSON.stringify(en)} | ${pt2}`);
+    }
+    if (P23 === "P23P") {
+      await page.locator("#bar-orders-btn").click(); await page.locator(".bar-so-pause").waitFor({ timeout: 15000 });
+      const box = page.locator(".bar-so-pause");
+      const t0 = (await box.innerText()).replace(/\s+/g, " ");
+      check("P23Pa QR orders ON: \"📱 QR orders on\" + \"⏸ Pause QR orders\"; the waiting request is listed", (await box.getAttribute("data-paused")) === "0"
+        && /QR orders on/.test(t0) && /Pause QR orders/.test(t0) && (await page.locator(".bar-request-row").count()) === 1, t0);
+      await page.locator("#bar-so-pause-btn").click();
+      await page.waitForFunction(() => document.querySelector(".bar-so-pause")?.getAttribute("data-paused") === "1", null, { timeout: 15000 }).catch(() => {});
+      const w1 = W((w) => /\/self-order\/pause$/.test(w.p));
+      const t1 = (await box.innerText()).replace(/\s+/g, " ");
+      check("P23Pb Pause → ONE POST /bar/<branch>/self-order/pause { paused: true }; \"QR orders paused · Paused by Ada · hh:mm\" + what guests see; request still there",
+        w1.length === 1 && w1[0].p === `/bar/${BON}/self-order/pause` && JSON.stringify(w1[0].body) === JSON.stringify({ paused: true }) && /QR orders paused/.test(t1)
+        && /Paused by Ada · \d\d:\d\d/.test(t1) && /We're busy — please order with a waiter/.test(t1) && /Resume QR orders/.test(t1)
+        && (await page.locator(".bar-request-row").count()) === 1, `${JSON.stringify(w1)} | ${t1}`);
+      await page.locator("#bar-so-pause-btn").click();
+      await page.waitForFunction(() => document.querySelector(".bar-so-pause")?.getAttribute("data-paused") === "0", null, { timeout: 15000 }).catch(() => {});
+      const w2 = W((w) => /\/self-order\/pause$/.test(w.p));
+      check("P23Pc Resume → POST { paused: false }; back to \"QR orders on\"", w2.length === 2 && JSON.stringify(w2[1].body) === JSON.stringify({ paused: false })
+        && /QR orders on/.test(await box.innerText()), JSON.stringify(w2));
     }
     if (P23 === "P23S" || P23 === "P23X") {
       await page.getByRole("button", { name: /Set up tables/ }).first().click();
