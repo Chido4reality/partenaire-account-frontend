@@ -118,6 +118,8 @@ export const BAR_CSS = `
   .bar-body{flex-direction:column;padding:8px 12px 12px}
   .bar-left{flex:1 1 0;min-height:110px}
   .bar-side-card{width:auto;max-height:58%}
+  /* portrait tablets (768–899): the long header labels ran 36 px past the edge at 768 (pre-4c, found in the 4c tablet check) */
+  .bar-lbl-long{display:none}.bar-lbl-short{display:inline}
 }
 @media (max-width:767px){
   .bar-menu-btn,.bar-brand,.bar-vsep{display:none}
