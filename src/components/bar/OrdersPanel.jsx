@@ -34,6 +34,8 @@ const whenText = (lang, iso) => { try {
   return `${day}, ${t}`;
 } catch { return ""; } };
 
+// 4c DUPLICATE GUARD: the server marks a request identical to one from the same table in the 5 min before it (same_as)
+export const hhmmShop = (lang, iso) => { try { return new Date(iso).toLocaleTimeString(lang === "en" ? "en-GB" : "fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: SHOP_TZ }); } catch { return ""; } };
 export const AMBER_MIN = 10, RED_MIN = 20, STALE_MIN = 6 * 60;
 export const ageMinutes = (iso, now) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60000));
 export const ageColor = (min) => (min >= RED_MIN ? "#f87171" : min >= AMBER_MIN ? "#fbbf24" : "#cbd5e1");
@@ -84,6 +86,7 @@ const POP_CSS = `
 #bar-orders-pop .bar-request-row{padding:10px 12px;border-radius:12px;border:1.5px dashed #60a5fa;background:rgba(37,99,235,.12);font-size:14px;line-height:1.35}
 #bar-orders-pop .bar-request-row.is-vip{border-color:#f59e0b;background:rgba(245,158,11,.12)}
 #bar-orders-pop .bar-request-row .brq-tag{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:11px;font-weight:800;letter-spacing:.03em}
+#bar-orders-pop .bar-request-row .brq-same{display:inline-block;margin:4px 0 0;padding:1px 8px;border-radius:999px;background:#fde68a;color:#78350f;font-size:12px;font-weight:800}
 #bar-orders-pop .bar-request-row .brq-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #bar-orders-pop .bar-request-row .brq-acts button{min-height:40px;padding:6px 12px;border-radius:10px;font-weight:700;cursor:pointer;border:1px solid rgba(148,163,184,.4);background:rgba(255,255,255,.06);color:inherit}
 #bar-orders-pop .bar-request-row .brq-acts .brq-accept{background:#16a34a;border-color:#16a34a;color:#fff;flex:1 1 120px}
@@ -258,6 +261,7 @@ export default function OrdersPanel({ lang, barId, canServe, isOnline, fmt, onOp
                 {r.is_vip && <span className="bor-vip">👑 VIP · </span>}{r.table ? r.table.label : "?"}{lang === "en" ? ":" : " :"} {what}</div>
               <span className="bor-sub">{L(lang, "guest order — nothing reserved yet", "commande du client — rien n'est encore réservé")} · <span className="bar-order-age" style={{ color: ageColor(min), fontWeight: 700 }}>
                 {L(lang, "waiting", "attend depuis")} {ageText(lang, min)}</span></span>
+              {r.same_as && <div><span className="brq-same" data-same={r.same_as}>⚠ {L(lang, "same as", "identique à")} {hhmmShop(lang, r.same_as)}</span></div>}
               {declining !== r.id ? (
                 <div className="brq-acts">
                   <button type="button" className="brq-accept" disabled={runL.busy}

@@ -125,4 +125,29 @@ export const BAR_CSS = `
   .bar-top{padding:8px 12px}.bar-row{margin:0 12px;gap:8px;padding:6px 8px}.bar-home{padding:6px 12px}
   .bar-panel{margin:8px 12px 0}
 }
+/* JOB 3 PHASE 4c — PHONE (< 600 px, 360–414): a table = TWO panes with a switch ("T2" / "+ Add items"), each the full
+   height, instead of a 230 px card squeezed under the grid; every control at least 40 px high */
+.bar-phone-switch,.bar-phone-next,.bar-hint-phone{display:none}
+@media (max-width:599px){
+  .bar-phone-switch{display:flex;gap:8px;flex:none}
+  .bar-hint-phone{display:inline}.bar-hint-wide{display:none}
+  .bar-phone-switch button{flex:1;min-width:0;min-height:44px;border-radius:12px;border:1.5px solid rgba(248,250,252,.6);background:transparent;color:#f8fafc;
+    font-weight:800;font-size:15px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 10px}
+  .bar-phone-switch button.is-on{background:var(--bar-amber);border-color:var(--bar-amber);color:var(--on-brand,#152B52)}
+  .bar-pane-off{display:none !important}
+  .bar-body .bar-left{flex:1 1 auto}
+  .bar-side-card{max-height:none;flex:1 1 auto}
+  .bar-phone-next{display:flex;position:sticky;bottom:0;margin-top:10px;width:100%;min-height:48px;align-items:center;justify-content:center;gap:8px;border:none;
+    border-radius:12px;background:var(--bar-amber);color:var(--on-brand,#152B52);font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+  .bar-screen button,.bar-screen select,.bar-screen input:not([type=checkbox]):not([type=radio]){min-height:40px}
+  /* ⋯: a 40 px tap area, the SAME 30 px visible circle (a bigger circle hid the product names) */
+  .bar-screen .bar-box-more{width:40px;height:40px;min-width:40px;top:0;right:0;border:none;background:radial-gradient(circle,rgba(15,23,42,.55) 0 14px,rgba(255,255,255,.45) 14px 15px,transparent 15.5px)}
+  /* the tab card scrolls as ONE piece (a fixed foot took the whole card and hid the rounds + Serve); the money block and
+     Bill / Take payment stack at full width */
+  .bar-side-card{overflow-y:auto}
+  .bar-side-card .bar-card-body{flex:none;overflow:visible}
+  .bar-foot-row>*{flex:1 1 100%}
+  /* the shared shift chip (layout/MobileShiftChip) sets an inline min-height of 34 → only !important lifts it, here only */
+  .bar-screen button[aria-label="Open shift panel"],.bar-screen button[aria-label="Ouvrir le panneau du poste"]{min-height:40px !important}
+}
 `;

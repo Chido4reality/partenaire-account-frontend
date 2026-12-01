@@ -80,7 +80,14 @@ a{color:var(--mut)}
   var P = location.pathname.split("/"), CODE = P[2] || "", T = new URLSearchParams(location.search).get("t") || "";
   var API = "/api/public/bar/" + encodeURIComponent(CODE), KEY = "so-tok:" + CODE;
   var lang = (function () { try { var l = localStorage.getItem("so-lang"); if (l === "fr" || l === "en") return l; } catch (e) {} return /^en/i.test(navigator.language || "") ? "en" : "fr"; })();
-  var S = { start: null, token: null, table: null, menu: null, preview: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false };
+  var S = { start: null, token: null, table: null, menu: null, preview: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false,
+    closedWaiting: null, padOff: false };
+  // 4c TABLE PAD: /order/pad on a device an owner / manager made a pad. The device keeps the pad key (localStorage
+  // "stenamo-pad-v1", kept across a staff logout); GET /api/public/bar/pad (X-Pad-Key header) → the branch's CURRENT code
+  // + the pad's table; the claim sends the key so the server records source 'pad'. Revoked / off → "switched off".
+  var PAD = null;
+  if (CODE === "pad") { try { var pv = JSON.parse(localStorage.getItem("stenamo-pad-v1") || "null"); PAD = pv && typeof pv.key === "string" ? pv.key : ""; } catch (e) { PAD = ""; } }
+  var NEXT_MS = 8000, nextTimer = null;   // a pad goes back to the welcome screen this long after a guest finished
   var $app = document.getElementById("app");
   // the crown (VIP): a small inline line-crown, gold (dark on the gold VIP badge); same mark everywhere, no emoji
   var CR = '<svg class="cr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 8.5l4.6 4.2L12 5.5l3.9 7.2 4.6-4.2-1.8 9.5H5.3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M5.3 20.2h13.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
@@ -94,6 +101,7 @@ a{color:var(--mut)}
   function call(method, path, body) {
     var o = { method: method, headers: {} };
     if (S.token) o.headers["X-Guest-Token"] = S.token;
+    if (PAD && method === "POST" && path === "/visits") o.headers["X-Pad-Key"] = PAD;
     if (body) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
     return fetch(API + path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { status: r.status, body: b || {} }; }); },
       function () { return { status: 0, body: { code: "offline" } }; });
@@ -119,6 +127,11 @@ a{color:var(--mut)}
   function badScreen() {
     return '<header><b></b><button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>' +
       '<h1 id="bad">' + L("This QR code no longer works", "Ce QR code ne fonctionne plus") + '</h1><div class="orn"></div><p class="mut">' + L("Please ask a waiter.", "Merci de demander à un serveur.") + '</p>';
+  }
+  function padOffScreen() {
+    return '<header><b></b><button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>' +
+      '<h1 id="padoff">' + L("This table pad is switched off", "Cette tablette de table est désactivée") + '</h1><div class="orn"></div><p class="mut">' +
+      L("Please ask a waiter.", "Merci de demander à un serveur.") + '</p>' + loginLink();
   }
   function startScreen() {
     var s = S.start, t = T ? tableOf(T) : null, x = head() + busyBanner(s) + '<h1 id="welcome">' + L("Welcome", "Bienvenue") + '</h1><p class="lead" id="lead">' + L("Order from your table — we bring it to you.", "Commandez depuis votre table — nous vous servons.") + '</p>';
@@ -153,7 +166,9 @@ a{color:var(--mut)}
     });
     return x + '<button type="button" class="wide" id="back" style="margin-top:16px">' + L("Back", "Retour") + '</button>' + loginLink();
   }
-  function loginLink() { return '<p style="margin-top:28px"><a href="/login" id="staff" style="color:var(--mut)">' + L("Staff log in", "Connexion du personnel") + '</a></p>'; }
+  // 4c: staff log in → the normal login → Bar Mode on THIS branch (the app follows only next=/bar?code=<code>)
+  function loginLink() { var c = CODE !== "pad" && /^[A-Za-z0-9]{20,40}$/.test(CODE) ? "?next=" + encodeURIComponent("/bar?code=" + CODE) : "";
+    return '<p style="margin-top:28px"><a href="/login' + c + '" id="staff" style="color:var(--mut)">' + L("Staff log in", "Connexion du personnel") + '</a></p>'; }
   function tableOf(id) { return ((S.start && S.start.tables) || []).filter(function (t) { return t.id === id; })[0] || null; }
 
   function cartLines() { return Object.keys(S.cart).filter(function (k) { return S.cart[k] > 0; }).map(function (k) { return { product_id: k, quantity: S.cart[k] }; }); }
@@ -231,10 +246,18 @@ a{color:var(--mut)}
     new_codes: ["Phone ordering was reset — ask a waiter.", "La commande par téléphone a été réinitialisée — demandez à un serveur."],
     self_order_off: ["Phone ordering is off — ask a waiter.", "La commande par téléphone est coupée — demandez à un serveur."]
   };
+  // a pad: no "scan the QR again" — the next guest starts on this same screen
+  var WHY_PAD = { guest: ["You finished ordering. Your orders already sent will still be prepared. Your tab stays open — pay at the bar.",
+    "Vous avez terminé votre commande. Vos commandes déjà envoyées seront quand même préparées. Votre note reste ouverte — payez au comptoir."] };
   function closedScreen() {
-    var w = WHY[S.closed] || ["This visit is closed.", "Cette visite est terminée."];
+    var w = (PAD && WHY_PAD[S.closed]) || WHY[S.closed] || ["This visit is closed.", "Cette visite est terminée."], cw = S.closedWaiting || [];
+    // 4c DUPLICATE GUARD: the orders still waiting for staff are listed here, so nobody sends them again
+    var wl = cw.length ? '<div class="card" id="stillWaiting"><b>' + L("Still waiting for the staff", "Toujours en attente du personnel") + '</b>' +
+      cw.map(function (r) { return '<div class="row"><span>' + r.lines.map(function (l) { return l.quantity + ' × ' + h(nm(l)); }).join(", ") + '</span>' +
+        (r.total != null ? '<span style="margin-left:auto;font-weight:700">' + money(r.total) + '</span>' : "") + '</div>'; }).join("") +
+      '<span class="mut">' + L("Already sent — no need to order them again. Pay at the bar.", "Déjà envoyées — inutile de les recommander. Payez au comptoir.") + '</span></div>' : "";
     return head() + '<h1 id="closed">' + L("Thank you — this visit is closed", "Merci — cette visite est terminée") + '</h1><div class="orn"></div><p id="why" data-why="' + h(S.closed) + '">' + h(lang === "en" ? w[0] : w[1]) + '</p>' +
-      '<button type="button" id="again">' + L("Start again", "Recommencer") + '</button>';
+      wl + '<button type="button" id="again"' + (PAD ? ' class="pri wide"' : "") + '>' + (PAD ? L("Next guest", "Client suivant") : L("Start again", "Recommencer")) + '</button>';
   }
   function askOverlay() {
     if (!S.ask || !S.timing) return "";
@@ -246,7 +269,8 @@ a{color:var(--mut)}
   function render() {
     document.documentElement.lang = lang;
     var x;
-    if (S.closed) x = closedScreen();
+    if (S.padOff) x = padOffScreen();
+    else if (S.closed) x = closedScreen();
     else if (!S.start) x = badScreen();
     else if (!S.token && S.preview) x = previewScreen();
     else if (!S.token) x = startScreen();
@@ -305,9 +329,12 @@ a{color:var(--mut)}
   }
   function endVisit() {
     S.busy = true;
+    var waitingNow = ((S.visit && S.visit.requests) || []).filter(function (r) { return r.status === "requested"; });
     call("POST", "/visit/end", {}).then(function (r) {
       S.busy = false; S.confirmEnd = false;
-      if (r.status === 200 || r.status === 401) { S.token = null; saveTok(); S.closed = r.status === 200 ? "guest" : (r.body.reason || "closed"); render(); return; }
+      if (r.status === 200 || r.status === 401) {
+        S.closedWaiting = r.status === 200 && r.body.data && r.body.data.kept ? waitingNow : null;
+        S.token = null; saveTok(); S.closed = r.status === 200 ? "guest" : (r.body.reason || "closed"); render(); return; }
       S.note = { ok: false, text: L("Could not stop — ask a waiter.", "Impossible d'arrêter — demandez à un serveur.") }; render();
     });
   }
@@ -334,8 +361,13 @@ a{color:var(--mut)}
     else if (b.id === "endNo") { S.confirmEnd = false; render(); }
     else if (b.id === "endYes") endVisit();
     else if (b.id === "alive") call("POST", "/visit/alive", {}).then(function (r) { if (dead(r)) return; setTiming(r.body.data); S.ask = false; render(); });
-    else if (b.id === "again") { S.closed = null; S.menu = null; S.visit = null; S.cart = {}; S.table = null; loadStart(); }
+    else if (b.id === "again") nextGuest();
   });
+
+  function nextGuest() { if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; } S.closed = null; S.closedWaiting = null; S.menu = null; S.visit = null; S.cart = {}; S.table = null; S.note = null; loadStart(); }
+  // a pad: back to the welcome screen by itself (any closed reason) — the next guest never sees the last one's orders
+  function padAutoNext() { if (PAD && S.closed && !nextTimer) nextTimer = setTimeout(nextGuest, NEXT_MS); }
+  var render0 = render; render = function () { render0(); padAutoNext(); };
 
   // timers: "still there?" at ask_at, closed at ends_at; tracking every 10 s
   setInterval(function () {
@@ -348,9 +380,19 @@ a{color:var(--mut)}
   setInterval(function () { if (S.token && !S.closed && !document.hidden) loadVisit(); }, 10000);
 
   // boot: the start screen; a saved token for this code resumes (if it is still alive and for this table)
-  loadTok();
-  if (S.token && T && S.table && S.table.id && S.table.id !== T) { S.token = null; saveTok(); }
-  loadStart().then(function () { if (S.start && S.token) loadMenu(); });
+  function boot() {
+    loadTok();
+    if (S.token && T && S.table && S.table.id && S.table.id !== T) { S.token = null; saveTok(); }
+    loadStart().then(function () { if (S.start && S.token) loadMenu(); });
+  }
+  if (CODE !== "pad") boot();
+  else if (!PAD) { S.padOff = true; render(); }
+  else fetch("/api/public/bar/pad", { headers: { "X-Pad-Key": PAD } }).then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b || {} }; }); })
+    .then(function (r) {
+      if (r.status !== 200 || !r.body.data || !r.body.data.code) { S.padOff = true; render(); return; }
+      CODE = r.body.data.code; T = r.body.data.table.id; API = "/api/public/bar/" + encodeURIComponent(CODE); KEY = "so-tok:" + CODE;
+      boot();
+    }, function () { S.note = { ok: false, text: L("No connection — try again.", "Pas de connexion — réessayez.") }; S.padOff = true; render(); });
 })();
 </script>
 </body>

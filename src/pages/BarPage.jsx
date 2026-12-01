@@ -47,6 +47,7 @@ import OrdersPanel, { OrdersButton, isGuestRound, byText } from "../components/b
 import { useFinishedKit, FinishedButton, FinishedPanel } from "../components/bar/Finished";   // JOB 3 PHASE 2: Finished today   // JOB 3 PHASE 1: Orders + live badge + details
 import { GuestStrip, SelfOrderSetup } from "../components/bar/SelfOrder";   // JOB 3 PHASE 4a: QR self-order (staff side)
 import PaymentEventReceipt from "../components/common/PaymentEventReceipt";   // PRINT BILL: the existing receipt, NOT PAID
+import { PadBanner, PadsPanel } from "../components/bar/Pads";   // JOB 3 PHASE 4c: table pads
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
 const errText = (lang, e) => {
@@ -117,6 +118,16 @@ export default function BarPage() {
     if (t.table_id) dispatch({ type: "table", tableId: t.table_id }); else dispatch({ type: "named", tabId: t.id });
     navigate(routerLoc.pathname, { replace: true, state: null });
   }, [routerLoc.state, bars.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // JOB 3 PHASE 4c: the guest page's "Staff log in" → login → /bar?code=<the branch's QR code> → Bar Mode on THAT branch
+  // (only a bar this person may work at — /bar/mine carries each bar's code); then the address is cleaned.
+  useEffect(() => {
+    const code = new URLSearchParams(routerLoc.search).get("code");
+    if (!code || !bars.length) return;
+    const b = bars.find((x) => x.code && x.code === code);
+    if (b) { dispatch({ type: "branch", barId: b.id }); setMsg(null); }
+    else setMsg({ ok: false, text: L(lang, "You don't work at that branch — here is your bar.", "Vous ne travaillez pas dans cette succursale — voici votre bar.") });
+    navigate(routerLoc.pathname, { replace: true, state: routerLoc.state || null });
+  }, [routerLoc.search, bars.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // the bar's branch IS the app's selling location here, so the Home counter sale sells at this bar
   const locs = useQuery({ queryKey: ["locations"], queryFn: () => api.get("/locations").then((r) => r.data), retry: 1 });
@@ -262,9 +273,11 @@ export default function BarPage() {
         {L(lang, "Offline — tabs cannot be opened, closed or paid until the connection is back.", "Hors ligne — impossible d'ouvrir, fermer ou encaisser une note avant le retour de la connexion.")}
       </div>}
       <ShiftAgeWarning lang={lang} shift={shiftQ.data} onOpen={() => setShowCloseShift(true)} />
+      <PadBanner lang={lang} canSetup={canSetup} />
       {msg && <div role="status" className="bar-msg" style={{ borderColor: msg.ok ? "#22c55e" : "#ef4444", color: msg.ok ? "#86efac" : "#fca5a5" }}>{msg.text}</div>}
       {floor.isError && <div className="bar-msg" style={{ borderColor: "#ef4444", color: "#fca5a5" }}>{errText(lang, floor.error)}</div>}
-      {setup && canSetup && <div className="bar-panel"><SetupPanel lang={lang} barId={barId} zones={zones} tables={tables} busy={busy} act={actL} patch={patch} /></div>}
+      {setup && canSetup && <div className="bar-panel"><SetupPanel lang={lang} barId={barId} zones={zones} tables={tables} busy={busy} act={actL} patch={patch} />
+        <PadsPanel key={barId} lang={lang} barId={barId} tables={tables} /></div>}
       {/* ORDERS: a popover under its button (fixed — never pushes the page), like the notifications panel */}
       {finOpen && <FinishedPanel key={barId} lang={lang} kit={kit} onClose={closeFin} />}
       {kit.layer}
@@ -552,6 +565,8 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
     onError: (e) => { setNote({ ok: false, text: e.offline ? L(lang, "No connection — nothing was sent. Try again when you are online.", "Pas de connexion — rien n'a été envoyé. Réessayez une fois en ligne.") : errText(lang, e) }); reload(); },
   });
   const runL = useTapLock(run);   // INSTANT TAP: Send round / Serve / Cancel lock on the tap; the tapped one says "Saving…"
+  // JOB 3 PHASE 4c — PHONE: the tab card or the products, one at a time (CSS shows the switch below 600 px only)
+  const [pane, setPane] = useState("tab");
   const saving = (path) => runL.savingFor((v) => v.path === path);
   const isOpen =!!T && !foreign && T.status === "open";
   // VIP PRICES (JOB 3 PHASE 3): at a VIP table the draft shows each product's "VIP price (bar)" (none set → the normal
@@ -574,9 +589,16 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
   // the floor's copy of the tab carries the version / total the tab actions need
   const floorTab = table?.tab || (T ? { ...T, pa_sales: T.pa_sales } : null);
 
+  const draftCount = draft.reduce((n, x) => n + x.qty, 0);
   return (
     <>
-      <div className="bar-left">
+      <div className="bar-phone-switch" role="tablist" aria-label={L(lang, "Table view", "Vue de la table")}>
+        <button type="button" role="tab" id="bar-pane-tab" aria-selected={pane === "tab"} className={pane === "tab" ? "is-on" : ""} onClick={() => setPane("tab")}>
+          {title || L(lang, "Tab", "Note")}{draftCount ? ` · ${draftCount}` : ""}</button>
+        <button type="button" role="tab" id="bar-pane-grid" aria-selected={pane === "grid"} className={pane === "grid" ? "is-on" : ""} disabled={!isOpen} onClick={() => setPane("grid")}>
+          ＋ {L(lang, "Add items", "Ajouter")}</button>
+      </div>
+      <div className={`bar-left${pane === "tab" ? " bar-pane-off" : ""}`}>
         <QuickGrid key={`${barId}:${tabId || "free"}`} lang={lang} barId={barId} products={products} busy={draft.length > 0} kit={kit}
           onTap={add} priceText={(p) => `${vipOf(p) != null ? "👑 " : ""}${fmt(priceOf(p))}`} allOpen={showAll} onAll={() => setShowAll((x) => !x)} />
         {showAll && (
@@ -603,10 +625,12 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
             )}
           </div>
         )}
+        {draftCount > 0 && <button type="button" className="bar-phone-next" id="bar-phone-next" onClick={() => { setPane("tab"); requestAnimationFrame(() => { const f = document.querySelector(".bar-side-card .bar-card-foot"); if (f) f.scrollIntoView({ block: "end" }); }); }}>
+          {L(lang, "Next round", "Prochaine tournée")} · {draftCount} · {fmt(draftTotal)} →</button>}
       </div>
 
       {/* BAR FIT: head fixed, rounds + draft scroll in the middle, Send round / Total / actions ALWAYS visible at the bottom */}
-      <section className="bar-card bar-side-card">
+      <section className={`bar-card bar-side-card${pane === "grid" ? " bar-pane-off" : ""}`}>
         <div className="bar-card-head">
           <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>
           <span>{title}</span>
@@ -653,7 +677,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
               {isOpen && (
                 <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
                   <strong>{L(lang, "Next round", "Prochaine tournée")}</strong>
-                  {!draft.length && <div style={{ fontSize: 14, opacity: 0.6 }}>{L(lang, "Tap products on the left to add them.", "Touchez les produits à gauche pour les ajouter.")}</div>}
+                  {!draft.length && <div style={{ fontSize: 14, opacity: 0.6 }}><span className="bar-hint-wide">{L(lang, "Tap products on the left to add them.", "Touchez les produits à gauche pour les ajouter.")}</span><span className="bar-hint-phone">{L(lang, "Tap “+ Add items” to add products.", "Touchez « + Ajouter » pour ajouter des produits.")}</span></div>}
                   {draft.map((x) => (
                     <div key={x.id} className="bar-line bar-draft-line">
                       <button className="bar-cbtn" style={{ padding: "2px 10px" }} aria-label="−" onClick={() => setQty(x.id, x.qty - 1)}>−</button>

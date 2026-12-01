@@ -58,6 +58,7 @@ const ALL = [...PRODUCTS[BON], ...PRODUCTS[BEP]];
 const USER = { id: "u1", org_id: "o1", role: "owner", full_name: "Boss Dozie", phone: "699000101", has_seen_onboarding: true, location_id: null };
 const ORG = { id: "o1", name: "Dozie Tube & Tyre", plan: "pro_plus", subscription_status: "active", currency: "XAF", bar_mode_enabled: true, max_offline_hours: 24 };
 const LOCS = [{ id: BON, name: "Bonaberri", type: "shop", is_active: true }, { id: BEP, name: "Bepanda", type: "shop", is_active: true }];
+const BAR_CODE = { [BON]: "BonCodeAbcdefghij123456", [BEP]: "BepCodeAbcdefghij123456" };   // 4c: /bar/mine carries each bar's QR code
 const TABLES = Array.from({ length: 4 }, (_, i) => ({ id: `t${i + 1}`, label: `T${i + 1}`, zone_id: "z1", tab: null }));
 
 // P23 (JOB 3 PHASE 4a): self-order settings (st.so; "not_ready" = the server without 20261130a), guest requests
@@ -97,7 +98,10 @@ function answer(path, q, st = {}) {
   // P20 (JOB 3 PHASE 2): the branch's finished products come from st.finished (marks change with the writes below)
   if (st.finished && /^\/bar\/[^/]+\/finished$/.test(path)) { const ids = [...new Set([...st.finished.manual.map((m) => m.product_id), ...st.finished.stock])];
     return ok({ ...st.finished, products: ids.map((id) => ALL.find((p) => p.id === id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, name_en: null })) }); }
-  if (path === "/bar/mine") return ok({ bars: st.bepFirst ? [{ id: BEP, name: "Bepanda" }, { id: BON, name: "Bonaberri" }] : [{ id: BON, name: "Bonaberri" }, { id: BEP, name: "Bepanda" }], can_setup: true, can_serve: true });
+  if (path === "/bar/mine") { const B = { id: BON, name: "Bonaberri", code: BAR_CODE[BON] }, P = { id: BEP, name: "Bepanda", code: BAR_CODE[BEP] };
+    return ok({ bars: st.bepFirst ? [P, B] : [B, P], can_setup: st.canSetup !== false, can_serve: true }); }
+  // 4c TABLE PADS: st.pads = the branch's live pads
+  if (/^\/bar\/[^/]+\/pads$/.test(path)) return st.padsNotReady ? undefined : ok({ pads: st.pads || [] });
   if (path === "/shifts/current" && st.noShift && st.noShift.has(q.get("location_id"))) return ok(null);
   // GET /bar/tabs/:id = the BILL: served lines + the boss's answer (st.approval). Since 2026-11-23 a tab holds
   // NO sale until its bill is paid through POST /sales (Bar Mode = layout only).
@@ -154,10 +158,14 @@ const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHR
 // app's own draft store ({ "<loc>": [items] }), e.g. a cart saved BEFORE the per-line branch field existed;
 // opts.at — the app-wide location at start (default Bonaberri); opts.noShift — locations with no open shift.
 async function session(label, opts = {}) {
-  const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block" });
-  await ctx.addInitScript(({ USER, ORG, BON, drafts, at, atName, lang, draftExtra }) => {
+  const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block",
+    ...(opts.phone ? { userAgent: "Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36", isMobile: true, hasTouch: true } : {}) });
+  await ctx.addInitScript(({ loggedOut, pad, USER, ORG, BON, drafts, at, atName, lang, draftExtra }) => {
+    if (location.pathname.startsWith("/order/")) return;   // the guest page (a pad after logout): never seed the app login there
     if (sessionStorage.getItem("__cart_init")) return; sessionStorage.setItem("__cart_init", "1");
     localStorage.clear();
+    if (loggedOut) { localStorage.setItem("mp-lang", JSON.stringify({ state: { lang: lang || "en" }, version: 0 })); if (pad) localStorage.setItem("stenamo-pad-v1", JSON.stringify(pad)); return; }
+    if (pad) localStorage.setItem("stenamo-pad-v1", JSON.stringify(pad));
     localStorage.setItem("mp-auth", JSON.stringify({ state: { user: USER, org: ORG, token: "probe-token", isAuthenticated: true, impersonating: false, impersonation: null, lastVerifiedActive: Date.now(), maxOfflineHours: 24 }, version: 0 }));
     localStorage.setItem("mp-lang", JSON.stringify({ state: { lang: lang || "en" }, version: 0 }));
     localStorage.setItem("mp-settings", JSON.stringify({ state: { selectedLocation: { id: at || BON, name: atName || "Bonaberri", type: "shop" } }, version: 0 }));
@@ -165,8 +173,8 @@ async function session(label, opts = {}) {
       const d = {}; for (const [loc, items] of Object.entries(drafts)) d[`${USER.id}::${loc}`] = { items, updatedAt: Date.now(), ...(draftExtra || {}) };   // draftExtra: e.g. an earlier pay step's payMode / paidAmt
       localStorage.setItem("mp-pos-draft-cart", JSON.stringify({ state: { drafts: d }, version: 0 }));
     }
-  }, { USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
-  const st = { delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
+  }, { loggedOut: !!opts.loggedOut, pad: opts.pad || null, USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
+  const st = { canSetup: opts.canSetup, pads: opts.pads || null, padsNotReady: !!opts.padsNotReady, delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
     tableTab: !!opts.tableTab, tableTabQr: !!opts.tableTabQr, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
@@ -185,7 +193,16 @@ async function session(label, opts = {}) {
       const rm = p.match(/^\/bar\/rounds\/([^/]+)\/(serve|cancel)$/); if (rm) st.orders = st.orders.filter((o) => o.round_id !== rm[1]); }
     let a, status = 200;
     const so = soRoute(req.method(), p, req.method() === "GET" ? null : (req.postDataJSON() || {}), st);
+    const pw = req.method() !== "GET" ? (req.postDataJSON() || {}) : null;
     if (so) { a = so.a; status = so.status || 200; }
+    else if (req.method() === "GET" && /^\/bar\/[^/]+\/pads$/.test(p) && st.padsNotReady) { status = 409; a = { success: false, code: "pads_not_ready", message_en: "Pads are not switched on on this server yet." }; }
+    else if (req.method() === "POST" && /^\/bar\/[^/]+\/pads$/.test(p)) { (st.padWrites = st.padWrites || []).push({ p, body: pw });
+      const t = TABLES.find((x) => x.id === pw.table_id); const pad = { id: "pad" + st.padWrites.length, table: { id: t.id, label: t.label, vip: false }, created_by_name: "Boss Dozie", created_at: new Date().toISOString(), last_seen_at: null };
+      st.pads = (st.pads || []).concat([pad]); status = 201; a = ok({ ...pad, key: "padkey_" + "z".repeat(40) }); }
+    else if (req.method() === "POST" && /^\/bar\/pads\/[^/]+\/revoke$/.test(p)) { (st.padWrites = st.padWrites || []).push({ p, body: pw }); const id = p.split("/")[3];
+      st.pads = (st.pads || []).filter((x) => x.id !== id); a = ok({ id, revoked: true, already: false }); }
+    else if (p === "/auth/logout") { st.loggedOut = (st.loggedOut || 0) + 1; a = ok({}); }
+    else if (p === "/auth/login") { st.login = pw; a = { success: true, user: USER, org: ORG, token: "probe-token-2" }; }
     else if (req.method() === "GET") a = answer(p, u.searchParams, st) ?? ok([]);
     else if (p === "/shifts/open") { const b = req.postDataJSON() || {}; st.noShift.delete(b.location_id); st.opened = (st.opened || 0) + 1; a = ok({ id: `s-${b.location_id}`, location_id: b.location_id, status: "open" }); }
     // THE BILL (2026-11-23): paid by New Sale's own POST /sales with bar_tab_id. st.pays = those posts.
@@ -221,8 +238,8 @@ async function session(label, opts = {}) {
   } catch (e) { console.log("  MOCK ERROR", route.request().method(), route.request().url(), e.message); throw e; } });
   const page = await ctx.newPage(); lastPage = page;
   const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-  await page.goto(`${BASE}/bar`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".bar-box", { timeout: 60000 });
+  await page.goto(`${BASE}${opts.path || "/bar"}`, { waitUntil: "domcontentloaded" });
+  if (!opts.noWait) await page.waitForSelector(".bar-box", { timeout: 60000 });
   console.log(`\n── ${label} ──`);
   return { ctx, page, st, errs };
 }
@@ -1337,6 +1354,182 @@ try {
     }
     check(`${P24} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
+  }
+  // P30 (JOB 3 PHASE 4c, Peter 2026-12-01): Bar Mode on a PHONE (360 / 414 px, EN / FR, a phone browser). Every screen:
+  // no side scroll; every Bar Mode control ≥ 40 px high (the app's own top search row + bottom nav are not Bar Mode);
+  // each control used for real, INSIDE the viewport (a control you cannot see is a control you cannot use):
+  //   a floor · b T1 = the TAB pane (rounds + Serve on screen) → Serve → POST serve · c "+ Add items" = the products
+  //   pane → a product → "Next round · 1" → the tab pane: Send round on screen → POST rounds · d Orders: Accept → POST,
+  //   Decline + "Sold out" → POST { reason }, Pause → POST { paused: true } · e Tabs → Kim → Bill → Confirm on screen → POST /sales
+  // Screenshots: P30_OUT=<dir> (each screen, per width + language).
+  for (const W of (process.env.P30_WIDTHS || "360,414").split(",").map(Number)) for (const LG of (process.env.P30_LANGS || "en,fr").split(",")) if (want("P30") || want(`P30-${W}-${LG}`)) {
+    const fr = LG === "fr", H = W < 400 ? 740 : 896, tag = `P30 ${W} ${LG.toUpperCase()}`;
+    const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
+    const RQ = [{ id: "rqv", source: "qr", created_at: iso(2), visit_id: "gv2", table: { id: "t3", label: "T3" }, is_vip: true, lines: [{ product_id: "bon1", quantity: 2, name: "Bon Castel" }] },
+      { id: "rq1", source: "qr", created_at: iso(6), visit_id: "gv1", table: { id: "t2", label: "T2" }, is_vip: false, lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] }];
+    const fig = { ordered: 1500, served: 1500, waiting: 0, paid: 0, balance_due: 1500, service_status: "served", payment_status: "unpaid", rounds_waiting: 0, rounds_served: 1 };
+    const ORD = [{ round_id: "r1", round_no: 1, version: 1, total: 1500, created_at: iso(4), sent_by_name: "Ada", source: "staff", is_vip: false,
+      tab: { id: "tt1", kind: "table", name: null, status: "open", waiter_name: "Ada", sale_version: null }, table: { id: "t1", label: "T1", zone: "Salle" },
+      lines: [{ product_id: "bon2", name: "Bon Guinness", quantity: 1, unit_price: 1500, line_total: 1500 }] }];
+    const { ctx, page, st, errs } = await session(`${tag} Bar Mode on a phone`, { viewport: { width: W, height: H }, phone: true, lang: LG, noWait: true,
+      tableTab: true, orders: ORD, requests: RQ, soPause: { paused: false, paused_at: null, paused_by_name: null },
+      named: { [BON]: [{ id: "nt6", name: "Kim", status: "open", location_id: BON, opened_at: new Date().toISOString(), figures: fig }] } });
+    const OUTD = process.env.P30_OUT || null;
+    if (OUTD) (await import("node:fs")).mkdirSync(OUTD, { recursive: true });
+    const shot = async (n) => { if (OUTD) await page.screenshot({ path: `${OUTD}/${W}-${LG}-${n}.png` }); };
+    // facts: side scroll + Bar Mode controls under 40 px (inside .bar-screen; the app shell outside it is not Bar Mode)
+    const facts = () => page.evaluate((vw) => {
+      const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+      const root = document.querySelector(".bar-screen"); if (!root) return { sideScroll: true, small: ["no .bar-screen"] };
+      const small = [...root.querySelectorAll("button, select, input:not([type=hidden])")].filter(vis).filter((e) => e.getBoundingClientRect().height < 39.5)
+        .map((e) => (e.innerText || e.getAttribute("aria-label") || e.placeholder || e.tagName).trim().replace(/\s+/g, " ").slice(0, 20) + "=" + Math.round(e.getBoundingClientRect().height));
+      return { sideScroll: document.documentElement.scrollWidth > vw + 1, small };
+    }, W);
+    // ON SCREEN = inside the viewport AND the topmost element at its centre is the control itself (a box clipped by its
+    // scroll container or covered by another element still HAS a bounding box — boundingBox alone passed a hidden Serve)
+    const inView = async (loc) => { const b = await loc.boundingBox(); if (!b || b.x < -1 || b.y < -1 || b.x + b.width > W + 1 || b.y + b.height > H + 1) return false;
+      return loc.evaluate((e, p) => { const t = document.elementFromPoint(p.x, p.y); return !!t && (t === e || e.contains(t)); }, { x: b.x + b.width / 2, y: b.y + b.height / 2 }); };
+    const bad = [];
+    const audit = async (screen) => { const f = await facts(); if (f.sideScroll) bad.push(`${screen}: side scroll`); if (f.small.length) bad.push(`${screen}: < 40 px ${f.small.join(", ")}`); };
+    await page.waitForFunction(() => [...document.querySelectorAll(".bar-box")].some((b) => b.textContent.includes("Bon ")), null, { timeout: 60000 });
+    await page.waitForTimeout(500); await audit("floor"); await shot("1-floor");
+    // b the table: the TAB pane first
+    await page.locator(".bar-pill", { hasText: "T1" }).first().click();
+    const serve = page.locator(".bar-side-card button", { hasText: fr ? "Servir" : "Serve" }).first();
+    await serve.waitFor({ timeout: 15000 }); await page.waitForTimeout(400);
+    const tabPane = { sw: await page.locator(".bar-phone-switch").isVisible(), on: await page.locator("#bar-pane-tab").getAttribute("aria-selected"), grid: await page.locator(".bar-left").isVisible(), serve: await inView(serve) };
+    await audit("tab pane"); await shot("2-tab");
+    await serve.click(); await page.waitForTimeout(900);
+    const sv = (st.bodies || []).filter((b) => b.p === "/bar/rounds/r1/serve");
+    check(`${tag}b T1 → the TAB pane (switch shown, products hidden), the waiting round's ${fr ? "Servir" : "Serve"} ON SCREEN → POST /bar/rounds/r1/serve`,
+      tabPane.sw && tabPane.on === "true" && !tabPane.grid && tabPane.serve && sv.length === 1, JSON.stringify({ tabPane, sv }));
+    // c the products pane → a product → Next round → the tab pane: Send round on screen
+    await page.locator("#bar-pane-grid").click(); await page.waitForTimeout(400);
+    const gridPane = { card: await page.locator(".bar-side-card").isVisible(), grid: await page.locator(".bar-left").isVisible() };
+    await audit("products pane"); await shot("3-products");
+    await page.locator(".bar-left .bar-box", { hasText: "Bon Castel" }).first().click(); await page.waitForTimeout(300);
+    const nx = page.locator("#bar-phone-next"); const nxT = (await nx.innerText().catch(() => "")).replace(/\s+/g, " ");
+    const nxIn = await inView(nx);
+    await nx.click().catch(() => {}); await page.waitForTimeout(400);
+    const sendB = page.locator(".bar-side-card button", { hasText: fr ? "Envoyer la tournée" : "Send round" }).first();
+    const sendIn = await inView(sendB); await audit("tab pane + draft"); await shot("4-draft");
+    await sendB.click().catch(() => {}); await page.waitForTimeout(900);
+    const rds = st.rounds || [];
+    check(`${tag}c "+ ${fr ? "Ajouter" : "Add items"}" → the products pane (card hidden) → Bon Castel → "${fr ? "Prochaine tournée" : "Next round"} · 1 · 1 000" on screen → the tab pane: ${fr ? "Envoyer la tournée" : "Send round"} on screen → POST rounds [bon1 × 1]`,
+      gridPane.grid && !gridPane.card && /· 1 ·/.test(nxT) && nxIn && sendIn && rds.length === 1 && rds[0].p === "/bar/tabs/tt1/rounds"
+      && JSON.stringify(rds[0].body.items) === JSON.stringify([{ product_id: "bon1", quantity: 1 }]), JSON.stringify({ gridPane, nxT, nxIn, sendIn, rds }));
+    // d Orders: Accept / Decline / Pause
+    await page.locator("#bar-orders-btn").click(); await page.locator(".bar-request-row").first().waitFor({ timeout: 15000 }); await page.waitForTimeout(300);
+    await audit("orders"); await shot("5-orders");
+    const acc = page.locator('.bar-request-row[data-request="rqv"] .brq-accept'); const accIn = await inView(acc);
+    await acc.click(); await page.waitForTimeout(900);
+    await page.locator('.bar-request-row[data-request="rq1"] .brq-decline').click({ timeout: 15000 });
+    await page.locator('.bar-request-row[data-request="rq1"] .brq-quick').first().click();
+    const sub = page.locator('.bar-request-row[data-request="rq1"] button[type="submit"]'); const subIn = await inView(sub);
+    await audit("decline"); await shot("6-decline");
+    await sub.click(); await page.waitForTimeout(900);
+    const pz = page.locator("#bar-so-pause-btn"); await pz.scrollIntoViewIfNeeded().catch(() => {}); const pzIn = await inView(pz);
+    await pz.click(); await page.waitForTimeout(900);
+    const W8 = (m) => (st.soWrites || []).filter(m);
+    check(`${tag}d Orders: Accept + Decline (quick reason) + Pause, each on screen → POST accept {} · decline { reason } · pause { paused: true }`,
+      accIn && subIn && pzIn && W8((w) => w.p === "/bar/guest-requests/rqv/accept").length === 1 && W8((w) => w.p === "/bar/guest-requests/rq1/decline" && !!(w.body && w.body.reason)).length === 1
+      && W8((w) => /\/self-order\/pause$/.test(w.p) && w.body && w.body.paused === true).length === 1, JSON.stringify({ accIn, subIn, pzIn, w: st.soWrites }));
+    await page.locator("#bar-orders-pop button", { hasText: "✕" }).first().click();
+    // e Tabs → Kim → Bill → Confirm
+    await page.getByRole("button", { name: fr ? /Notes au comptoir/ : /Counter tabs/ }).first().click();
+    await page.getByRole("button", { name: fr ? /^Addition$/ : /^Bill$/ }).first().click({ timeout: 15000 });
+    const conf = page.getByRole("button", { name: fr ? /✓ Valider/ : /✓ Confirm/ }).first(); await conf.waitFor({ timeout: 15000 }); await page.waitForTimeout(500);
+    const confIn = await inView(conf); await audit("bill"); await shot("7-bill");
+    await conf.click(); await page.waitForTimeout(1500);
+    const pays = (st.pays || []).filter((x) => x.body.bar_tab_id === "nt6");
+    check(`${tag}e ${fr ? "Notes" : "Tabs"} → Kim → ${fr ? "Addition" : "Bill"} → the bill: ${fr ? "✓ Valider" : "✓ Confirm"} ON SCREEN → ONE POST /sales { bar_tab_id: nt6 }`, confIn && pays.length === 1, JSON.stringify({ confIn, pays: pays.length }));
+    check(`${tag}a every screen (floor, tab, products, draft, Orders, Decline, bill): NO side scroll, every Bar Mode control ≥ 40 px`, !bad.length, bad.join(" | "));
+    check(`${tag} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+  // P31 (4c DUPLICATE GUARD): a request the server marks same_as → "⚠ same as hh:mm" (FR "identique à"), Lagos time; others none
+  for (const P31 of ["P31", "P31F"]) if (want(P31) || want("P31")) {
+    const fr = P31 === "P31F";
+    const RQ = [{ id: "rqa", source: "qr", created_at: "2026-12-01T16:39:57.000Z", visit_id: "gva", table: { id: "t2", label: "T2" }, is_vip: false, lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] },
+      { id: "rqb", source: "qr", created_at: "2026-12-01T16:41:47.000Z", same_as: "2026-12-01T16:39:57.000Z", visit_id: "gvb", table: { id: "t2", label: "T2" }, is_vip: false, lines: [{ product_id: "bon2", quantity: 1, name: "Bon Guinness" }] }];
+    const { ctx, page, errs } = await session(`${P31} same-as tag (${fr ? "FR" : "EN"})`, { orders: [], requests: RQ, lang: fr ? "fr" : "en" });
+    await settle(page, BON, 600);
+    await page.locator("#bar-orders-btn").click(); await page.locator(".bar-request-row").first().waitFor({ timeout: 15000 });
+    const tb = (await page.locator('.bar-request-row[data-request="rqb"] .brq-same').innerText().catch(() => "")).trim();
+    check(`${P31}a the repeat (T2, 17:41) says "⚠ ${fr ? "identique à" : "same as"} 17:39" (Lagos); the first has no tag`,
+      tb === `⚠ ${fr ? "identique à" : "same as"} 17:39` && (await page.locator('.bar-request-row[data-request="rqa"] .brq-same').count()) === 0, tb);
+    check(`${P31} no page errors`, !errs.length, errs.slice(0, 2).join(" | ")); await ctx.close();
+  }
+  // P32 (4c): /bar?code=<Bepanda's code> (the login's next) → Bar Mode on BEPANDA, the address cleaned; an unknown code →
+  // "You don't work at that branch" and the usual bar
+  if (want("P32")) {
+    const a = await session("P32 /bar?code= picks the branch", { path: "/bar?code=BepCodeAbcdefghij123456" });
+    await settle(a.page, BEP, 600);
+    check("P32a /bar?code=<Bepanda> → Bar Mode on Bepanda (its products), the address back to /bar", (await a.page.locator(".bar-select").inputValue()) === BEP
+      && new URL(a.page.url()).search === "", `${await a.page.locator(".bar-select").inputValue()} ${a.page.url()}`);
+    await a.ctx.close();
+    const b = await session("P32 unknown code", { path: "/bar?code=ZzzCodeAbcdefghij123456" });
+    await settle(b.page, BON, 600);
+    const m = (await b.page.locator(".bar-msg").allInnerTexts()).join(" | ");
+    check("P32b an unknown code → \"You don't work at that branch — here is your bar.\", Bonaberri", /You don't work at that branch/.test(m) && (await b.page.locator(".bar-select").inputValue()) === BON, m);
+    check("P32 no page errors", !a.errs.length && !b.errs.length, a.errs.concat(b.errs).join(" | ")); await b.ctx.close();
+  }
+  // P33 (4c TABLE PADS, owner / manager): Set up → "Table pads" → T2 → "Use this device as a pad" → POST { table_id: t2 }, the
+  // key kept on THIS device → "Start the pad" → logged out: auth gone, the pad key KEPT, the device on /order/pad.
+  // A pad device in Bar Mode: the banner; "Stop pad mode" (owner) → confirm → POST revoke → the key removed; a cashier
+  // (can_setup false) has no Stop button.
+  if (want("P33")) {
+    const { ctx, page, st, errs } = await session("P33 table pads: make, start, banner, stop", { pads: [] });
+    const dialogs = []; page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+    await settle(page, BON, 600);
+    await page.getByRole("button", { name: /Set up tables/ }).first().click();
+    await page.locator(".bar-pads").waitFor({ timeout: 15000 });
+    const none = (await page.locator(".bar-pads").innerText()).includes("No pad yet.");
+    await page.selectOption("#pad-table", "t2"); await page.locator("#pad-make").click();
+    await page.locator("#pad-start").waitFor({ timeout: 15000 });
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("stenamo-pad-v1") || "null"));
+    check("P33a Set up → Table pads: \"No pad yet.\" → T2 → Use this device as a pad → POST /bar/<bon>/pads { table_id: t2 }; the key kept on the device; \"Start the pad\"",
+      none && (st.padWrites || []).length === 1 && st.padWrites[0].p === `/bar/${BON}/pads` && JSON.stringify(st.padWrites[0].body) === JSON.stringify({ table_id: "t2" })
+      && kept?.key === "padkey_" + "z".repeat(40) && kept?.table === "T2" && (await page.locator(".bar-pad-row").count()) === 1, JSON.stringify({ none, w: st.padWrites, kept }));
+    await page.route((u) => u.pathname === "/order/pad", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>pad</title><p id=padpage>pad</p>" }));   // the local server has no /order rewrite
+    await page.locator("#pad-start").click();
+    await page.waitForURL(/\/order\/pad$/, { timeout: 20000 }).catch(() => {});
+    const after = await page.evaluate(() => ({ auth: localStorage.getItem("mp-auth"), pad: JSON.parse(localStorage.getItem("stenamo-pad-v1") || "null") }));
+    check("P33b Start the pad → logged out (POST /auth/logout, no auth left), the pad key KEPT, the device on /order/pad", new URL(page.url()).pathname === "/order/pad"
+      && st.loggedOut === 1 && !(after.auth && JSON.parse(after.auth)?.state?.token) && after.pad?.key === kept?.key, JSON.stringify({ url: page.url(), after, lo: st.loggedOut }));
+    check("P33 no page errors", !errs.length, errs.slice(0, 2).join(" | ")); await ctx.close();
+    const PADV = { key: "padkey_" + "y".repeat(40), id: "pad7", table: "T3", branch_id: BON };
+    const o = await session("P33 a pad device in Bar Mode (owner)", { pad: PADV, pads: [{ id: "pad7", table: { id: "t3", label: "T3" }, created_by_name: "Boss Dozie", created_at: new Date().toISOString() }] });
+    const dl = []; o.page.on("dialog", (d) => { dl.push(d.message()); d.accept().catch(() => {}); });
+    await settle(o.page, BON, 600);
+    const ban = (await o.page.locator(".bar-pad-banner").innerText()).replace(/\s+/g, " ");
+    await o.page.locator("#pad-stop").click(); await o.page.waitForTimeout(1200);
+    const gone = await o.page.evaluate(() => localStorage.getItem("stenamo-pad-v1"));
+    check("P33c a pad device: \"This device is the table pad for T3 …\" + Back to the pad + Stop pad mode (owner) → confirm → POST /bar/pads/pad7/revoke → the key removed, the banner gone",
+      /table pad for T3/.test(ban) && dl.length === 1 && (o.st.padWrites || []).some((w) => w.p === "/bar/pads/pad7/revoke") && gone === null && (await o.page.locator(".bar-pad-banner").count()) === 0,
+      JSON.stringify({ ban, dl, w: o.st.padWrites, gone }));
+    await o.ctx.close();
+    const c = await session("P33 a pad device, cashier (no setup)", { pad: PADV, canSetup: false });
+    await settle(c.page, BON, 600);
+    check("P33d a cashier on a pad: the banner + Back to the pad, NO Stop pad mode", (await c.page.locator(".bar-pad-banner").count()) === 1 && (await c.page.locator("#pad-back").count()) === 1
+      && (await c.page.locator("#pad-stop").count()) === 0, "");
+    check("P33 no page errors (2)", !o.errs.length && !c.errs.length, o.errs.concat(c.errs).join(" | ")); await c.ctx.close();
+  }
+  // P34 (4c): the login follows ONLY next=/bar?code=<code> → Bar Mode on that branch; another next → the app as before
+  if (want("P34")) {
+    const a = await session("P34 login next=/bar?code=<Bepanda>", { loggedOut: true, noWait: true, path: "/login?next=" + encodeURIComponent("/bar?code=BepCodeAbcdefghij123456") });
+    await a.page.locator('input[type="tel"]').fill("699000101"); await a.page.locator('input[type="password"]').fill("x"); await a.page.locator('button[type="submit"]').click();
+    await a.page.waitForURL(/\/bar/, { timeout: 30000 }).catch(() => {}); await settle(a.page, BEP, 600).catch(() => {});
+    check("P34a login with next=/bar?code=<Bepanda> → Bar Mode on Bepanda", new URL(a.page.url()).pathname === "/bar" && (await a.page.locator(".bar-select").inputValue().catch(() => "")) === BEP, a.page.url());
+    await a.ctx.close();
+    const b = await session("P34 login next=https://evil.example", { loggedOut: true, noWait: true, path: "/login?next=" + encodeURIComponent("https://evil.example/bar") });
+    await b.page.locator('input[type="tel"]').fill("699000101"); await b.page.locator('input[type="password"]').fill("x"); await b.page.locator('button[type="submit"]').click();
+    await b.page.waitForTimeout(3000);
+    check("P34b next=https://evil.example/bar → ignored: the normal home "/" on our own host (a next that is not /bar?code=<code> is never followed)", new URL(b.page.url()).hostname === new URL(BASE).hostname && new URL(b.page.url()).pathname === "/", b.page.url());
+    const c = await session("P34 a pad device on /login", { loggedOut: true, noWait: true, pad: { key: "padkey_" + "y".repeat(40), id: "pad7", table: "T3" }, path: "/login" });
+    await c.page.locator("#back-to-pad").waitFor({ timeout: 15000 }).catch(() => {});
+    check("P34c a pad device on the login page → \"← Back to the table pad\" → /order/pad", (await c.page.locator("#back-to-pad").getAttribute("href").catch(() => null)) === "/order/pad", "");
+    check("P34 no page errors", !a.errs.length && !b.errs.length && !c.errs.length, a.errs.concat(b.errs, c.errs).join(" | ")); await b.ctx.close(); await c.ctx.close();
   }
 } catch (e) {
   fails++; console.log(`  FAIL  probe stopped: ${e.message.split("\n")[0]}`);

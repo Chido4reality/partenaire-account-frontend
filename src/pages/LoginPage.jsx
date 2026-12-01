@@ -5,6 +5,7 @@ import { useAuthStore, useLangStore } from "../store";
 import api from "../utils/api";
 import { setLanguageLocalPending } from "../utils/setLanguage"; // MP-LANGUAGE-PERSIST
 import LearnLink from "../components/common/LearnLink"; // LEARN: public video lessons
+import { isPadDevice } from "../utils/authReset"; // JOB 3 PHASE 4c: a table pad
 
 // LOGIN DIAGNOSTICS (2026-10-05). Paul, on Orange: "the button dims for a few seconds, then
 // returns — no message, over and over". A failed sign-in must say WHY, on the screen itself
@@ -32,6 +33,12 @@ export function loginFailure(err, lang) {
 
 // "/learn", "/learn/<slug>" or "/learn.html?l=<slug>" → that path; anything else (another host,
 // "//evil", an app route, junk) → null.
+// JOB 3 PHASE 4c: the guest page's "Staff log in" sends ?next=/bar?code=<the branch's QR code> → after login, Bar Mode
+// on THAT branch. ONLY this exact shape is followed (an app path, never another site); anything else → the app as before.
+export function barReturnPath(raw) {
+  if (typeof raw !== "string") return null;
+  return /^\/bar(\?code=[A-Za-z0-9]{20,40})?$/.test(raw) ? raw : null;
+}
 export function learnReturnPath(raw) {
   if (typeof raw !== "string") return null;
   return /^\/learn(\/[a-z0-9-]{1,80})?\/?$/.test(raw) || /^\/learn\.html\?l=[a-z0-9-]{1,80}$/.test(raw) ? raw : null;
@@ -92,8 +99,11 @@ export default function LoginPage() {
       // LEARN: a members-only lesson's "Log in" button sends ?next=/learn/<slug>. Only a /learn page is
       // followed (never another site or app path), with a full page load — /learn is a static page
       // outside the app. Anything else goes to the app as before.
-      const next = learnReturnPath(new URLSearchParams(window.location.search).get("next"));
+      const rawNext = new URLSearchParams(window.location.search).get("next");
+      const next = learnReturnPath(rawNext);
       if (next) { window.location.assign(next); return; }
+      const bar = barReturnPath(rawNext);
+      if (bar) { navigate(bar); return; }
       navigate("/");
     } catch (err) {
       // No response / axios timeout (ECONNABORTED) / transport error
@@ -117,6 +127,8 @@ export default function LoginPage() {
         </div>
         <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 20, padding: 28 }}>
           <h2 style={{ fontFamily: "var(--font-display)", fontSize: 17, fontWeight: 700, marginBottom: 20 }}>{t("auth.login")}</h2>
+          {isPadDevice() && <a id="back-to-pad" href="/order/pad" style={{ display: "block", marginBottom: 14, fontSize: 14, color: "var(--brand-light)" }}>
+            ← {lang === "en" ? "Back to the table pad" : "Retour à la tablette de table"}</a>}
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="label">{t("auth.phone")}</label>
