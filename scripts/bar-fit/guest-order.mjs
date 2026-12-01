@@ -20,6 +20,12 @@
 //             2 000 + "My tab : 2 000 FCFA"; 360 px
 //   O11 / O11F LUXURY look: every box + button has a GOLD border (computed colour, no grey), the crown is an SVG, closed + bad
 //             link carry the gold rule; FR/EN; 360 px
+//   O12 / O12F TABLE PAD (4c): /order/pad + the key in storage → GET /pad (X-Pad-Key) → T2's start screen, no picker; the staff
+//             link carries the REAL code; the claim sends X-Pad-Key; I'm done → "Still waiting for the staff" list + "Next
+//             guest", no "scan the QR again"; back to Welcome BY ITSELF (8 s), the last guest's orders gone; a revoked pad
+//             (404) → "switched off", no claim; no key on the device → "switched off" without asking the server
+//   O13       DUPLICATE GUARD (4c): a phone's I'm done with an order still waiting → the closed screen lists it (+ "no need to
+//             order them again. Pay at the bar."); nothing kept → no list
 //   O9 / O9F  rejoin (fix #5): table QR of a joinable table → "You're joining T2's open tab"; Continue → "You joined
 //             T2's open tab."; the picker labels it "Open tab — join"
 import { createServer } from "node:http";
@@ -95,13 +101,20 @@ function fake(o = {}) {
 }
 
 const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined, args: ["--disable-gpu", "--disable-extensions", "--renderer-process-limit=1", "--disable-dev-shm-usage"] });
-async function open(st, { t = "", lang = "en", width = 360 } = {}) {
+async function open(st, { t = "", lang = "en", width = 360, pad = null, path = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 740 }, locale: lang === "en" ? "en-US" : "fr-FR" });
+  if (pad) await ctx.addInitScript((k) => { try { localStorage.setItem("stenamo-pad-v1", JSON.stringify({ key: k, id: "pad1", table: "T2" })); } catch {} }, pad);
   const page = await ctx.newPage();
   const errs = [];
   page.on("pageerror", (e) => errs.push(e.message));
   await page.route("**/*", async (route) => {
     const u = new URL(route.request().url());
+    if (u.pathname === "/api/public/bar/pad") {   // 4c: the pad's table + the branch's current code
+      st.padReads = (st.padReads || []).concat([route.request().headers()["x-pad-key"] || null]);
+      const a = st.pad || [404, { success: false, code: "pad_off" }];
+      return route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) });
+    }
+    if (u.pathname.endsWith("/visits") && route.request().method() === "POST") st.claimPadKey = route.request().headers()["x-pad-key"] || null;
     const m = u.pathname.match(/^\/api\/public\/bar\/[^/]+(\/.*)?$/);
     if (m) {
       let body = null; try { body = route.request().postDataJSON(); } catch {}
@@ -111,7 +124,7 @@ async function open(st, { t = "", lang = "en", width = 360 } = {}) {
     if (u.origin !== new URL(BASE).origin) return route.abort();
     return route.continue();
   });
-  await page.goto(`${BASE}/order/${CODE}${t ? "?t=" + t : ""}`, { waitUntil: "domcontentloaded" });
+  await page.goto(path ? `${BASE}${path}` : `${BASE}/order/${CODE}${t ? "?t=" + t : ""}`, { waitUntil: "domcontentloaded" });
   return { page, ctx, errs };
 }
 const txt = async (page) => (await page.locator("#app").innerText()).replace(/\s+/g, " ");
@@ -128,8 +141,8 @@ try {
       && s.includes(fr ? "Vous êtes à la table T2" : "You're at T2") && (await page.locator("#atTable svg.cr").count()) === 1 && !(await page.content()).includes("👑")
       && (await page.locator("#lead").innerText()).trim() === (fr ? "Commandez depuis votre table — nous vous servons." : "Order from your table — we bring it to you.") && (await page.locator("#picker").count()) === 0 && (await noHScroll(page)), s.slice(0, 300));
     const staff = (await page.locator("#staff").innerText()).trim();
-    check(`${C}c the staff link reads "${fr ? "Connexion du personnel" : "Staff log in"}" → /login`, staff === (fr ? "Connexion du personnel" : "Staff log in")
-      && (await page.locator("#staff").getAttribute("href")) === "/login", staff);
+    check(`${C}c the staff link reads "${fr ? "Connexion du personnel" : "Staff log in"}" → /login?next=/bar?code=<this branch's code> (4c: Bar Mode on THIS branch)`, staff === (fr ? "Connexion du personnel" : "Staff log in")
+      && (await page.locator("#staff").getAttribute("href")) === "/login?next=" + encodeURIComponent("/bar?code=" + CODE), staff + " " + (await page.locator("#staff").getAttribute("href")));
     await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
     const claim = st.calls.find((c) => c.path === "/visits");
     const m = await txt(page);
@@ -278,6 +291,61 @@ try {
       m.includes(fr ? "DÉJÀ SUR LA NOTE" : "ALREADY ON THE TAB") && m.includes(fr ? "1 × Brochettes" : "1 × Skewers") && m.includes("2 000 FCFA")
       && box.includes((fr ? "Ma note" : "My tab") + " : 2 000 FCFA") && !m.includes(fr ? "Pas encore de commande." : "No orders yet.") && (await noHScroll(page)), m.slice(0, 400) + " | " + box);
     check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
+  }
+  for (const C of ["O12", "O12F"]) if (run(C)) {
+    console.log(`── ${C} table pad (${C === "O12F" ? "FR" : "EN"}) ──`);
+    const fr = C === "O12F", KEY = "padkey_" + "k".repeat(40);
+    const st = fake(); st.pad = [200, { success: true, data: { code: CODE, table: { id: "t2", label: "T2", vip: true } } }];
+    const { page, ctx, errs } = await open(st, { lang: fr ? "fr" : "en", pad: KEY, path: "/order/pad" });
+    await page.locator("#go").waitFor({ timeout: 15000 });
+    const s0 = await txt(page), href = await page.locator("#staff").getAttribute("href");
+    check(`${C}a /order/pad: GET /pad with X-Pad-Key → T2's start screen (no picker); the staff link carries the REAL code`, (st.padReads || [])[0] === KEY
+      && s0.includes(fr ? "Vous êtes à la table T2" : "You're at T2") && (await page.locator("#picker").count()) === 0
+      && href === "/login?next=" + encodeURIComponent("/bar?code=" + CODE) && (await noHScroll(page)), JSON.stringify({ reads: st.padReads, href }) + " " + s0.slice(0, 160));
+    await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
+    const claim = st.calls.find((c) => c.method === "POST" && c.path === "/visits");
+    check(`${C}b Continue → the claim carries X-Pad-Key + link_table_id t2`, st.claimPadKey === KEY && claim?.body?.link_table_id === "t2" && claim?.body?.table_id === "t2",
+      JSON.stringify({ k: st.claimPadKey, claim }));
+    await page.locator('.plus[data-id="p1"]').click(); await page.locator("#send").click();
+    await page.locator(".req").first().waitFor({ timeout: 15000 });
+    await page.locator("#end").click(); await page.locator("#endYes").click(); await page.locator("#closed").waitFor({ timeout: 15000 });
+    const c1 = await txt(page);
+    check(`${C}c I'm done → "${fr ? "Toujours en attente du personnel" : "Still waiting for the staff"}" lists 1 × ${fr ? "Bière 33cl" : "Beer 33cl"}; "${fr ? "Client suivant" : "Next guest"}"; no "scan" words`,
+      c1.includes(fr ? "Toujours en attente du personnel" : "Still waiting for the staff") && c1.includes(fr ? "1 × Bière 33cl" : "1 × Beer 33cl")
+      && (await page.locator("#again").innerText()).trim() === (fr ? "Client suivant" : "Next guest") && !/scan|QR/i.test(await page.locator("#why").innerText()) && (await noHScroll(page)), c1.slice(0, 400));
+    st.closed = null; st.requests = [];   // the server: the visit is over; the next guest starts fresh
+    await page.locator("#welcome").waitFor({ timeout: 12000 }).catch(() => {});
+    const s2 = await txt(page);
+    check(`${C}d back to Welcome BY ITSELF (≈ 8 s, no tap); the last guest's orders not on screen`, (await page.locator("#welcome").count()) === 1 && (await page.locator("#go").count()) === 1
+      && !s2.includes(fr ? "Bière" : "Beer"), s2.slice(0, 200));
+    check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
+    const st2 = fake(); st2.pad = [404, { success: false, code: "pad_off" }];
+    const b = await open(st2, { lang: fr ? "fr" : "en", pad: KEY, path: "/order/pad" });
+    await b.page.locator("#padoff").waitFor({ timeout: 15000 });
+    const st3 = fake(); const c = await open(st3, { lang: fr ? "fr" : "en", path: "/order/pad" });
+    await c.page.locator("#padoff").waitFor({ timeout: 15000 });
+    check(`${C}e a revoked pad → "${fr ? "Cette tablette de table est désactivée" : "This table pad is switched off"}", nothing claimed; no key on the device → the same, the server not asked`,
+      (await b.page.locator("#padoff").innerText()).trim() === (fr ? "Cette tablette de table est désactivée" : "This table pad is switched off") && !st2.calls.length
+      && (await c.page.locator("#padoff").count()) === 1 && !(st3.padReads || []).length && !st3.calls.length && (await noHScroll(b.page)),
+      JSON.stringify({ c2: st2.calls, r3: st3.padReads, c3: st3.calls }));
+    check(`${C}e no page errors`, !b.errs.length && !c.errs.length, b.errs.concat(c.errs).join(" | ")); await b.ctx.close(); await c.ctx.close();
+  }
+  if (run("O13")) {
+    console.log("── O13 the closed screen lists the orders still waiting (EN) ──");
+    const st = fake(), { page, ctx, errs } = await open(st, { t: "t2" });
+    await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
+    await page.locator('.plus[data-id="p2"]').click(); await page.locator("#send").click(); await page.locator(".req").first().waitFor({ timeout: 15000 });
+    await page.locator("#end").click(); await page.locator("#endYes").click(); await page.locator("#closed").waitFor({ timeout: 15000 });
+    const box = (await page.locator("#stillWaiting").innerText()).replace(/\s+/g, " ");
+    check("O13a I'm done with 1 order waiting → \"Still waiting for the staff: 1 × Orange juice · 1 000 FCFA … no need to order them again. Pay at the bar.\"; Start again (a phone)",
+      /Still waiting for the staff/.test(box) && /1 × Orange juice/.test(box) && /1 000 FCFA/.test(box) && /no need to order them again\. Pay at the bar\./.test(box)
+      && (await page.locator("#again").innerText()).trim() === "Start again" && (await noHScroll(page)), box);
+    await ctx.close();
+    const st2 = fake(), o2 = await open(st2, { t: "t2" });
+    await o2.page.locator("#go").click(); await o2.page.locator(".it").first().waitFor({ timeout: 15000 });
+    await o2.page.locator("#tabMine").click(); await o2.page.locator("#end").click(); await o2.page.locator("#endYes").click(); await o2.page.locator("#closed").waitFor({ timeout: 15000 });
+    check("O13b nothing kept (no order) → no \"Still waiting\" list", (await o2.page.locator("#stillWaiting").count()) === 0, "");
+    check("O13 no page errors", !errs.length && !o2.errs.length, errs.concat(o2.errs).join(" | ")); await o2.ctx.close();
   }
   for (const C of ["O11", "O11F"]) if (run(C)) {
     console.log(`── ${C} luxury look on every screen (${C === "O11F" ? "FR" : "EN"}) ──`);
