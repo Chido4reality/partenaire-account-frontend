@@ -1525,7 +1525,7 @@ try {
     const b = await session("P34 login next=https://evil.example", { loggedOut: true, noWait: true, path: "/login?next=" + encodeURIComponent("https://evil.example/bar") });
     await b.page.locator('input[type="tel"]').fill("699000101"); await b.page.locator('input[type="password"]').fill("x"); await b.page.locator('button[type="submit"]').click();
     await b.page.waitForTimeout(3000);
-    check("P34b next=https://evil.example/bar → ignored: the normal home "/" on our own host (a next that is not /bar?code=<code> is never followed)", new URL(b.page.url()).hostname === new URL(BASE).hostname && new URL(b.page.url()).pathname === "/", b.page.url());
+    check("P34b next=https://evil.example/bar → ignored: the normal home (/) on our own host (a next that is not /bar?code=<code> is never followed)", new URL(b.page.url()).hostname === new URL(BASE).hostname && new URL(b.page.url()).pathname === "/", b.page.url());
     const c = await session("P34 a pad device on /login", { loggedOut: true, noWait: true, pad: { key: "padkey_" + "y".repeat(40), id: "pad7", table: "T3" }, path: "/login" });
     await c.page.locator("#back-to-pad").waitFor({ timeout: 15000 }).catch(() => {});
     check("P34c a pad device on the login page → \"← Back to the table pad\" → /order/pad", (await c.page.locator("#back-to-pad").getAttribute("href").catch(() => null)) === "/order/pad", "");
