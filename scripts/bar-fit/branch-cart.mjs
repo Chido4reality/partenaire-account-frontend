@@ -71,7 +71,7 @@ function soRoute(method, p, body, st) {
     st.soPause = { paused: body.paused === true, paused_at: new Date().toISOString(), paused_by_name: "Ada" }; return { a: ok({ ...st.soPause, already: false }) }; }
   if (st.so && /^\/bar\/[^/]+\/self-order$/.test(p)) {
     if (st.so === "not_ready") return { status: 409, a: { success: false, code: "self_order_not_ready", message_en: "Self-order is not switched on on this server yet." } };
-    if (method === "GET") return { a: ok(st.so) };
+    if (method === "GET") return { a: ok({ ...st.so, business: "Chez Ada", branch: "Bonaberri" }) };   // names on GET only (as the server)
     rec(); st.so = { ...st.so, ...("enabled" in body ? { enabled: body.enabled } : {}), ...("mode" in body ? { mode: body.mode } : {}),
       ...("idle_min" in body ? { idle_min: body.idle_min } : {}), ...("confirm_min" in body ? { confirm_min: body.confirm_min } : {}) };
     if (st.so.enabled && !st.so.code) st.so = { ...st.so, code: "Abc123Def456Ghi789Jkl012", path: "/order/Abc123Def456Ghi789Jkl012" };
@@ -1236,8 +1236,8 @@ try {
           === JSON.stringify([{ enabled: true }, { mode: "auto" }, { idle_min: 45, confirm_min: 5 }]) && (await box.getAttribute("data-enabled")) === "1" && (await box.getAttribute("data-mode")) === "auto", JSON.stringify(ws));
         await page.locator("#so-qr-sheet").click();
         await page.waitForFunction(() => document.querySelectorAll(".bar-qr-card img").length === 4, null, { timeout: 15000 }).catch(() => {});
-        const cards = await page.locator(".bar-qr-card").evaluateAll((els) => els.map((e) => ({ t: e.getAttribute("data-qr-table"), img: !!e.querySelector("img[src^='data:image/png']") })));
-        check("P23Sc QR sheet: one card per table (T1–T4), each with a QR image", JSON.stringify(cards) === JSON.stringify(["T1", "T2", "T3", "T4"].map((t) => ({ t, img: true }))), JSON.stringify(cards));
+        const cards = await page.locator(".bar-qr-card").evaluateAll((els) => els.map((e) => ({ t: e.getAttribute("data-qr-table"), img: !!e.querySelector("img[src^='data:image/png']"), shop: (e.querySelector(".bar-qr-shop") || {}).textContent || "" })));
+        check("P23Sc QR sheet: one card per table (T1–T4), each with a QR image + 'Chez Ada · Bonaberri' (kept after 3 setting saves)", JSON.stringify(cards) === JSON.stringify(["T1", "T2", "T3", "T4"].map((t) => ({ t, img: true, shop: "Chez Ada · Bonaberri" }))), JSON.stringify(cards));
         await page.locator(".bar-qr-sheet button", { hasText: "Close" }).click(); await page.waitForTimeout(300);
         await page.locator("#so-new-code").click(); await page.waitForTimeout(900);
         const nc = W((w) => /new-code$/.test(w.p));

@@ -76,7 +76,7 @@ export function GuestStrip({ lang, guest, onEnded }) {
   );
 }
 
-function QrSheet({ lang, code, tables, onClose }) {
+function QrSheet({ lang, code, tables, business, branch, onClose }) {
   const [imgs, setImgs] = useState({});
   useEffect(() => {
     let live = true;
@@ -95,6 +95,7 @@ function QrSheet({ lang, code, tables, onClose }) {
       <div className="bar-qr-grid">
         {tables.map((t) => (
           <div key={t.id} className="bar-qr-card" data-qr-table={t.label}>
+            {(business || branch) && <div className="bar-qr-shop" style={{ fontWeight: 700, fontSize: 14, lineHeight: 1.25, overflowWrap: "anywhere" }}>{business}{business && branch ? " · " : ""}{branch}</div>}
             <div style={{ fontWeight: 800, fontSize: 20 }}>{t.is_vip ? "👑 " : ""}{t.label}</div>
             {imgs[t.id] ? <img src={imgs[t.id]} alt={`QR ${t.label}`} width={180} height={180} /> : <div style={{ height: 180 }} />}
             <div style={{ fontSize: 13 }}>Scannez pour commander · Scan to order</div>
@@ -115,7 +116,7 @@ export function SelfOrderSetup({ lang, barId, tables = [] }) {
   useEffect(() => { if (q.data) { setIdle(String(q.data.idle_min)); setConf(String(q.data.confirm_min)); } }, [q.data]);
   const save = useMutation({
     mutationFn: ({ path, body, method }) => (method === "post" ? api.post(path, body) : api.patch(path, body)).then((r) => r.data?.data),
-    onSuccess: (d, v) => { qc.setQueryData(["bar-self-order", barId], d); qc.invalidateQueries({ queryKey: ["bar-floor"] }); setNote({ ok: true, text: v.okText }); },
+    onSuccess: (d, v) => { qc.setQueryData(["bar-self-order", barId], (old) => ({ ...(old || {}), ...(d || {}) })); qc.invalidateQueries({ queryKey: ["bar-floor"] }); setNote({ ok: true, text: v.okText }); },
     onError: (e) => setNote({ ok: false, text: errText(lang, e) }),
   });
   if (q.isLoading) return null;
@@ -163,7 +164,7 @@ export function SelfOrderSetup({ lang, barId, tables = [] }) {
         </div>
       )}
       {note && <div role="status" style={{ fontSize: 13, color: note.ok ? "#86efac" : "#fca5a5" }}>{note.text}</div>}
-      {sheet && s.code && <QrSheet lang={lang} code={s.code} tables={tables} onClose={() => setSheet(false)} />}
+      {sheet && s.code && <QrSheet lang={lang} code={s.code} tables={tables} business={s.business} branch={s.branch} onClose={() => setSheet(false)} />}
     </div>
   );
 }
