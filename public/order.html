@@ -15,7 +15,7 @@
    download), clean sans body; thin gold borders; gold glow on the active tab + the main button; gold prices + totals.
    Contrast, measured (WCAG, worst background of bg / card / card2 / busy): ivory 14.1:1, muted 7.9:1, gold-2 10.0:1,
    gold 6.7:1, ok 10.5:1, bad 8.9:1, warn 10.0:1; dark text on the gold button 7.8:1 — all above AA 4.5:1. */
-:root{--bg:#0a0d16;--bg2:#0e1220;--card:#121827;--card2:#161d2f;--line:rgba(201,162,75,.38);--line2:rgba(201,162,75,.18);
+:root{--bg:#0a0d16;--bg2:#0e1220;--card:#121827;--card2:#161d2f;--line:rgba(201,162,75,.62);--line2:rgba(201,162,75,.24);
   --gold:#C9A24B;--gold2:#E8C976;--tx:#F5EFE1;--mut:#BDB5A4;--ok:#A8DDB1;--bad:#F2AFAF;--warn:#F0C674;
   --serif:Georgia,"Times New Roman",Times,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
@@ -33,7 +33,7 @@ header.vip{margin:0 -14px;padding:14px 14px 12px;border-bottom:1px solid var(--g
 header.vip #tbl{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#17120a;border-color:var(--gold2);box-shadow:0 0 14px rgba(232,201,118,.35)}
 button{font:inherit;color:var(--tx);border-radius:12px;border:1px solid var(--line);background:var(--card);padding:10px 14px;cursor:pointer;min-height:44px;
   transition:box-shadow .2s,border-color .2s}
-button:disabled{opacity:.45;cursor:not-allowed}
+button:disabled{opacity:.55;cursor:not-allowed;border-color:var(--line)}
 .pri{background:linear-gradient(135deg,var(--gold2),var(--gold) 70%);border-color:var(--gold2);color:#17120a;font-weight:700;letter-spacing:.02em;
   box-shadow:0 0 0 1px rgba(232,201,118,.35),0 6px 22px rgba(201,162,75,.30)}
 .pri:disabled{box-shadow:none}
@@ -63,6 +63,13 @@ h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--li
 .lang{min-height:36px;padding:6px 10px;font-size:14px;color:var(--gold2)}
 a{color:var(--mut)}
 #atTable{font-family:var(--serif);font-size:18px}#atTable b{color:var(--gold2)}
+.cr{width:1.05em;height:1.05em;vertical-align:-.16em;color:var(--gold2);flex:none}header.vip #tbl .cr{color:#17120a}
+.lead{font:italic 17px/1.45 var(--serif);color:var(--gold2);margin:2px 0 16px}
+.orn{width:72px;height:1px;margin:10px 0 16px;background:linear-gradient(90deg,var(--gold2),rgba(201,162,75,0))}
+#why{font:17px/1.5 var(--serif)}#closed,#bad{margin-bottom:0}
+#endBox,#ask .card{border-color:var(--gold);box-shadow:0 0 24px rgba(201,162,75,.18)}#endBox>b,#ask h1{font-family:var(--serif);color:var(--gold2);font-size:19px}
+#join,#joinedLine{font:italic 16px/1.45 var(--serif)}#ro{font-style:italic}
+.card.req,.card.tabround{border-color:var(--line)}
 </style>
 </head>
 <body>
@@ -75,6 +82,8 @@ a{color:var(--mut)}
   var lang = (function () { try { var l = localStorage.getItem("so-lang"); if (l === "fr" || l === "en") return l; } catch (e) {} return /^en/i.test(navigator.language || "") ? "en" : "fr"; })();
   var S = { start: null, token: null, table: null, menu: null, preview: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false };
   var $app = document.getElementById("app");
+  // the crown (VIP): a small inline line-crown, gold (dark on the gold VIP badge); same mark everywhere, no emoji
+  var CR = '<svg class="cr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 8.5l4.6 4.2L12 5.5l3.9 7.2 4.6-4.2-1.8 9.5H5.3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M5.3 20.2h13.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
   function L(en, fr) { return lang === "en" ? en : fr; }
   function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(n) { return Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/ | /g, " ") + " FCFA"; }
@@ -101,7 +110,7 @@ a{color:var(--mut)}
   function head() {
     var s = S.start || {}, tb = S.table || (T && !S.token ? tableOf(T) : null);   // a VIP table's QR is gold from the start screen
     return '<header' + (tb && tb.vip ? ' class="vip"' : "") + '><b>' + h(s.business || "") + (s.branch ? '<span class="mut br">' + h(s.branch) + '</span>' : "") + '</b>' +
-      (tb ? '<span id="tbl">' + (tb.vip ? "👑 VIP · " : "") + h(tb.label) + '</span>' : "") +
+      (tb ? '<span id="tbl">' + (tb.vip ? CR + " VIP · " : "") + h(tb.label) + '</span>' : "") +
       '<button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>';
   }
   function busyBanner(o) { return o && o.paused ? '<div class="busy" id="busy" role="status">' + h(busyMsg(o)) + '</div>' : ""; }
@@ -109,13 +118,13 @@ a{color:var(--mut)}
 
   function badScreen() {
     return '<header><b></b><button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>' +
-      '<h1 id="bad">' + L("This QR code no longer works", "Ce QR code ne fonctionne plus") + '</h1><p class="mut">' + L("Please ask a waiter.", "Merci de demander à un serveur.") + '</p>';
+      '<h1 id="bad">' + L("This QR code no longer works", "Ce QR code ne fonctionne plus") + '</h1><div class="orn"></div><p class="mut">' + L("Please ask a waiter.", "Merci de demander à un serveur.") + '</p>';
   }
   function startScreen() {
-    var s = S.start, t = T ? tableOf(T) : null, x = head() + busyBanner(s) + '<h1 id="welcome">' + L("Welcome", "Bienvenue") + '</h1>';
+    var s = S.start, t = T ? tableOf(T) : null, x = head() + busyBanner(s) + '<h1 id="welcome">' + L("Welcome", "Bienvenue") + '</h1><p class="lead" id="lead">' + L("Order from your table — we bring it to you.", "Commandez depuis votre table — nous vous servons.") + '</p>';
     if (T && !t) return x + '<p id="taken" class="err">' + L("This table's QR no longer works — please ask a waiter.", "Le QR de cette table ne fonctionne plus — merci de demander à un serveur.") + '</p>' + loginLink();
     if (t) {
-      x += '<p class="card" id="atTable">' + L("You're at", "Vous êtes à la table") + ' <b>' + (t.vip ? "👑 " : "") + h(t.label) + '</b></p>';
+      x += '<p class="card" id="atTable">' + L("You're at", "Vous êtes à la table") + ' <b>' + (t.vip ? CR + " " : "") + h(t.label) + '</b></p>';
       if (!t.free) return x + '<p id="taken" class="err">' + L("This table is taken — ask a waiter.", "Cette table est occupée — demandez à un serveur.") + '</p>' + loginLink();
       if (t.join && !s.paused) x += '<p class="card ok" id="join">' + L("You're joining " + h(t.label) + "'s open tab.", "Vous rejoignez la note ouverte de " + h(t.label) + ".") + '</p>';
       // fix #3: paused → the menu can still be READ (prices, no + / Send); the server refuses claim + requests anyway
@@ -123,7 +132,7 @@ a{color:var(--mut)}
         : '<button class="pri wide" id="go" type="button">' + L("Continue without login", "Continuer sans connexion") + '</button>';
     } else {
       x += '<p class="mut">' + L("Pick your table:", "Choisissez votre table :") + '</p><div class="grid" id="picker">' + s.tables.map(function (t) {
-        return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + (t.free && !s.paused ? "" : " disabled") + '>' + (t.vip ? "👑 " : "") + h(t.label) +
+        return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + (t.free && !s.paused ? "" : " disabled") + '>' + (t.vip ? CR + " " : "") + h(t.label) +
           (!t.free ? '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>'
             : t.join ? '<br><span class="mut">' + L("Open tab — join", "Note ouverte — rejoindre") + '</span>' : "") + '</button>';
       }).join("") + '</div>';
@@ -139,7 +148,7 @@ a{color:var(--mut)}
     m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
     cats.forEach(function (c) {
       x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it ro" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? "👑 " : "") + money(i.price) + '</div></div></div>';
+        return '<div class="it ro" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div></div>';
       }).join("");
     });
     return x + '<button type="button" class="wide" id="back" style="margin-top:16px">' + L("Back", "Retour") + '</button>' + loginLink();
@@ -161,7 +170,7 @@ a{color:var(--mut)}
     m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
     cats.forEach(function (c) {
       x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? "👑 " : "") + money(i.price) + '</div></div>' + qty(i.id) + '</div>';
+        return '<div class="it" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div>' + qty(i.id) + '</div>';
       }).join("");
     });
     var lines = cartLines(), n = lines.reduce(function (s, l) { return s + l.quantity; }, 0);
@@ -224,7 +233,7 @@ a{color:var(--mut)}
   };
   function closedScreen() {
     var w = WHY[S.closed] || ["This visit is closed.", "Cette visite est terminée."];
-    return head() + '<h1 id="closed">' + L("Thank you — this visit is closed", "Merci — cette visite est terminée") + '</h1><p id="why" data-why="' + h(S.closed) + '">' + h(lang === "en" ? w[0] : w[1]) + '</p>' +
+    return head() + '<h1 id="closed">' + L("Thank you — this visit is closed", "Merci — cette visite est terminée") + '</h1><div class="orn"></div><p id="why" data-why="' + h(S.closed) + '">' + h(lang === "en" ? w[0] : w[1]) + '</p>' +
       '<button type="button" id="again">' + L("Start again", "Recommencer") + '</button>';
   }
   function askOverlay() {

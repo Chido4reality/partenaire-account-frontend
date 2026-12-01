@@ -3,7 +3,7 @@
 //   ORDER_URL=https://staging.stenamo.com → the DEPLOYED page; unset → a local server serving public/order.html.
 //   ORDER_ONLY=<case> → one case (run one per call). Cases:
 //   O1 / O1F  table QR (?t=): shop + branch, "You're at T2", NO picker; Continue → claim with link_table_id; the menu
-//             comes IN the claim answer (fix #4: no GET /menu); VIP prices 👑 by category; "Staff log in" /
+//             comes IN the claim answer (fix #4: no GET /menu); VIP prices with the gold line-crown SVG (no emoji) by category; "Staff log in" /
 //             "Connexion du personnel" (fix #6); 360 px: no horizontal scroll (start, menu)
 //   O2        shop-wide QR: picker = free tables enabled, taken disabled "Taken — ask a waiter"; no link_table_id sent
 //   O3        cart + / −, Send → POST lines; My orders: the card's own total; "Waiting: X · Confirmed: Y" (fix #2);
@@ -18,6 +18,8 @@
 //   O10/O10F  REJOIN LINK (Peter's failing sequence): plain claim; the server then links the visit to T2's tab →
 //             within one 10 s poll the menu shows "You're joining T2's open tab"; My orders: "Already on the tab" round
 //             2 000 + "My tab : 2 000 FCFA"; 360 px
+//   O11 / O11F LUXURY look: every box + button has a GOLD border (computed colour, no grey), the crown is an SVG, closed + bad
+//             link carry the gold rule; FR/EN; 360 px
 //   O9 / O9F  rejoin (fix #5): table QR of a joinable table → "You're joining T2's open tab"; Continue → "You joined
 //             T2's open tab."; the picker labels it "Open tab — join"
 import { createServer } from "node:http";
@@ -122,18 +124,19 @@ try {
     const fr = C === "O1F", st = fake(), { page, ctx, errs } = await open(st, { t: "t2", lang: fr ? "fr" : "en" });
     await page.locator("#atTable").waitFor({ timeout: 15000 });
     const s = await txt(page);
-    check(`${C}a shop + branch, "${fr ? "Vous êtes à la table" : "You're at"} 👑 T2", no table picker, 360 px no side scroll`, s.includes("Chez Ada") && s.includes("Bonaberri")
-      && s.includes(fr ? "Vous êtes à la table 👑 T2" : "You're at 👑 T2") && (await page.locator("#picker").count()) === 0 && (await noHScroll(page)), s.slice(0, 300));
+    check(`${C}a shop + branch, "${fr ? "Vous êtes à la table" : "You're at"} [crown] T2" (SVG crown, no emoji), the gold line "${fr ? "Commandez depuis votre table — nous vous servons." : "Order from your table — we bring it to you."}", no table picker, 360 px no side scroll`, s.includes("Chez Ada") && s.includes("Bonaberri")
+      && s.includes(fr ? "Vous êtes à la table T2" : "You're at T2") && (await page.locator("#atTable svg.cr").count()) === 1 && !(await page.content()).includes("👑")
+      && (await page.locator("#lead").innerText()).trim() === (fr ? "Commandez depuis votre table — nous vous servons." : "Order from your table — we bring it to you.") && (await page.locator("#picker").count()) === 0 && (await noHScroll(page)), s.slice(0, 300));
     const staff = (await page.locator("#staff").innerText()).trim();
     check(`${C}c the staff link reads "${fr ? "Connexion du personnel" : "Staff log in"}" → /login`, staff === (fr ? "Connexion du personnel" : "Staff log in")
       && (await page.locator("#staff").getAttribute("href")) === "/login", staff);
     await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
     const claim = st.calls.find((c) => c.path === "/visits");
     const m = await txt(page);
-    check(`${C}b Continue → claim { table_id: t2, link_table_id: t2 }; the menu from the claim answer (NO GET /menu); by category (${fr ? "Boissons / Grillades" : "Drinks / Grill"}), VIP price 👑 1 500 FCFA; 360 px no side scroll`,
+    check(`${C}b Continue → claim { table_id: t2, link_table_id: t2 }; the menu from the claim answer (NO GET /menu); by category (${fr ? "Boissons / Grillades" : "Drinks / Grill"}), VIP price [crown] 1 500 FCFA; 360 px no side scroll`,
       claim?.body?.table_id === "t2" && claim?.body?.link_table_id === "t2" && m.includes(fr ? "BOISSONS" : "DRINKS") && m.includes(fr ? "GRILLADES" : "GRILL")
       && !st.calls.some((c) => c.path === "/menu")
-      && m.includes("👑 1 500 FCFA") && m.includes(fr ? "Bière 33cl" : "Beer 33cl") && (await noHScroll(page)), JSON.stringify(claim) + " | " + JSON.stringify(st.calls.map((c) => c.path)) + " | " + m.slice(0, 300));
+      && m.includes("1 500 FCFA") && (await page.locator('.it[data-item="p1"] .pr svg.cr').count()) === 1 && (await page.locator('.it[data-item="p2"] .pr svg.cr').count()) === 0 && !(await page.content()).includes("👑") && m.includes(fr ? "Bière 33cl" : "Beer 33cl") && (await noHScroll(page)), JSON.stringify(claim) + " | " + JSON.stringify(st.calls.map((c) => c.path)) + " | " + m.slice(0, 300));
     check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
   }
   if (run("O2")) {
@@ -177,8 +180,8 @@ try {
       && (await page.locator("#go").count()) === 0 && (await page.locator("#peek").innerText()).trim() === (fr ? "Voir le menu" : "See the menu"), await txt(page));
     await page.locator("#peek").click(); await page.locator(".it.ro").first().waitFor({ timeout: 15000 });
     const ro = await txt(page), pv = st.calls.find((c) => c.path.startsWith("/preview"));
-    check(`${C}c See the menu → GET /preview?table_id=t2 → READ-ONLY menu: prices (👑 1 500 FCFA), banner, NO + / − / Send, no claim; 360 px no side scroll`,
-      pv?.method === "GET" && pv.path === "/preview?table_id=t2" && ro.includes("👑 1 500 FCFA") && ro.includes(msg) && (await page.locator(".plus, .minus, #send").count()) === 0
+    check(`${C}c See the menu → GET /preview?table_id=t2 → READ-ONLY menu: prices ([crown] 1 500 FCFA), banner, NO + / − / Send, no claim; 360 px no side scroll`,
+      pv?.method === "GET" && pv.path === "/preview?table_id=t2" && ro.includes("1 500 FCFA") && (await page.locator('.it.ro[data-item="p1"] .pr svg.cr').count()) === 1 && ro.includes(msg) && (await page.locator(".plus, .minus, #send").count()) === 0
       && !st.calls.some((c) => c.path === "/visits") && (await noHScroll(page)), JSON.stringify(st.calls.map((c) => c.path)) + " | " + ro.slice(0, 300));
     await page.locator("#back").click(); await page.locator("#peek").waitFor({ timeout: 15000 });
     // a phone already in (saved token): menu + tab stay, Send off
@@ -275,6 +278,37 @@ try {
       m.includes(fr ? "DÉJÀ SUR LA NOTE" : "ALREADY ON THE TAB") && m.includes(fr ? "1 × Brochettes" : "1 × Skewers") && m.includes("2 000 FCFA")
       && box.includes((fr ? "Ma note" : "My tab") + " : 2 000 FCFA") && !m.includes(fr ? "Pas encore de commande." : "No orders yet.") && (await noHScroll(page)), m.slice(0, 400) + " | " + box);
     check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
+  }
+  for (const C of ["O11", "O11F"]) if (run(C)) {
+    console.log(`── ${C} luxury look on every screen (${C === "O11F" ? "FR" : "EN"}) ──`);
+    const fr = C === "O11F";
+    // every visible box / button: its border colour must be GOLD-ish (r > g > b, warm) — never a grey (r ≈ g ≈ b)
+    const greyBorders = (page) => page.evaluate(() => [...document.querySelectorAll("#app button, #app .card, #app .busy, #app .tabs button, header #tbl")]
+      .filter((e) => e.offsetParent !== null).map((e) => { const c = getComputedStyle(e).borderTopColor.match(/[\d.]+/g).map(Number); return { el: (e.id || e.className || e.tagName).toString().slice(0, 20), c }; })
+      .filter(({ c }) => !(c[0] > c[2] + 40 && c[1] > c[2] + 20)));   // warm gold: red and green well above blue
+    const st = fake({ requests: [{ id: "rqa", status: "accepted", reason: null, lines: [{ product_id: "p1", name: "Bière 33cl", name_en: "Beer 33cl", quantity: 1 }], total: 1500 },
+      { id: "rqb", status: "requested", reason: null, lines: [{ product_id: "p2", name: "Jus d'orange", name_en: "Orange juice", quantity: 1 }], total: 1000, estimate: true }] });
+    const { page, ctx, errs } = await open(st, { t: "t2", lang: fr ? "fr" : "en" });
+    await page.locator("#go").waitFor({ timeout: 15000 });
+    const bad = [];
+    bad.push(...(await greyBorders(page)).map((x) => "start:" + JSON.stringify(x)));
+    await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 }); await page.locator('.plus[data-id="p1"]').click();
+    bad.push(...(await greyBorders(page)).map((x) => "menu:" + JSON.stringify(x)));
+    await page.locator("#tabMine").click(); await page.locator(".req").first().waitFor({ timeout: 15000 });
+    bad.push(...(await greyBorders(page)).map((x) => "mine:" + JSON.stringify(x)));
+    await page.locator("#end").click(); await page.locator("#endBox").waitFor({ timeout: 15000 });
+    bad.push(...(await greyBorders(page)).map((x) => "confirm:" + JSON.stringify(x)));
+    const hs1 = await noHScroll(page);
+    await page.locator("#endYes").click(); await page.locator("#closed").waitFor({ timeout: 15000 });
+    bad.push(...(await greyBorders(page)).map((x) => "closed:" + JSON.stringify(x)));
+    const closedOrn = await page.locator(".orn").count();
+    check(`${C}a gold borders on every box + button (start, menu, My orders, confirm, closed) — none grey; closed has the gold rule; no 👑 emoji; 360 px`,
+      !bad.length && closedOrn === 1 && hs1 && (await noHScroll(page)) && !(await page.content()).includes("👑"), bad.slice(0, 6).join(" | "));
+    const b = await open(fake({ badCode: true }), { lang: fr ? "fr" : "en" });
+    await b.page.locator("#bad").waitFor({ timeout: 15000 });
+    check(`${C}b bad link: serif title + gold rule, no grey border; 360 px`, (await b.page.locator(".orn").count()) === 1 && !(await greyBorders(b.page)).length && (await noHScroll(b.page)),
+      JSON.stringify(await greyBorders(b.page)));
+    check(`${C} no page errors`, !errs.length && !b.errs.length, errs.concat(b.errs).join(" | ")); await b.ctx.close(); await ctx.close();
   }
 } catch (e) { check("harness ran to the end", false, e.stack || e.message); }
 await browser.close(); if (server) server.close();
