@@ -126,7 +126,7 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
 
   function menuScreen() {
     var m = S.menu || { items: [] }, paused = (S.menu && S.menu.paused) || (S.visit && S.visit.paused), x = head() + busyBanner(paused ? (S.menu && S.menu.paused ? S.menu : S.visit) : null);
-    x += '<div class="tabs"><button type="button" id="tabMenu" class="' + (S.view === "menu" ? "on" : "") + '">' + L("Menu", "Menu") + '</button><button type="button" id="tabMine" class="' + (S.view === "mine" ? "on" : "") + '">' + L("My orders", "Mes commandes") + '</button></div>' + noteHtml();
+    x += '<div class="tabs"><button type="button" id="tabMenu" class="' + (S.view === "menu" ? "on" : "") + '">' + L("Menu", "Menu") + '</button><button type="button" id="tabMine" class="' + (S.view === "mine" ? "on" : "") + '">' + L("My orders", "Mes commandes") + '</button></div>' + noteHtml() + joinedLine();
     if (S.view === "mine") return x + mineScreen();
     if (!m.items.length) return x + '<p class="mut" id="empty">' + L("Nothing to order right now — ask a waiter.", "Rien à commander pour le moment — demandez à un serveur.") + '</p>';
     var cats = [], by = {};
@@ -142,10 +142,17 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     return x;
   }
   var ST = { requested: ["⏳ Waiting", "⏳ En attente"], accepted: ["✓ Accepted", "✓ Acceptée"], served: ["🍺 Served", "🍺 Servie"], declined: ["✕ Declined", "✕ Refusée"], cancelled: ["✕ Cancelled", "✕ Annulée"] };
+  // REJOIN: this phone is on a tab that already had rounds (joined at claim, or linked when staff accepted a kept order)
+  function joinedLine() {
+    var lbl = (S.table && S.table.label) || "";
+    if (!(S.visit && S.visit.joined) || S.note) return "";
+    return '<p class="card ok" id="joinedLine">' + L("You're joining " + h(lbl) + "'s open tab.", "Vous rejoignez la note ouverte de " + h(lbl) + ".") + '</p>';
+  }
   function mineScreen() {
-    var v = S.visit, x = "";
+    var v = S.visit, x = "", tr = v && v.tab_rounds || [];
     if (!v) return '<p class="mut">…</p>';
-    if (!v.requests.length) x += '<p class="mut" id="none">' + L("No orders yet.", "Pas encore de commande.") + '</p>';
+    if (!v.requests.length && !tr.length) x += '<p class="mut" id="none">' + L("No orders yet.", "Pas encore de commande.") + '</p>';
+    if (!v.requests.length && tr.length) x += '<p class="mut" id="none">' + L("No orders from this phone yet.", "Pas encore de commande depuis ce téléphone.") + '</p>';
     x += v.requests.slice().reverse().map(function (r) {
       var s = ST[r.status] || [r.status, r.status];
       return '<div class="card req" data-req="' + h(r.id) + '"><div class="row"><span class="st ' + h(r.status) + '">' + h(lang === "en" ? s[0] : s[1]) + '</span>' +
@@ -153,6 +160,13 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
         r.lines.map(function (l) { return '<div>' + l.quantity + ' × ' + h(nm(l)) + '</div>'; }).join("") +
         (r.status === "declined" && r.reason ? '<div class="mut">' + h(r.reason) + '</div>' : "") +
         (r.status === "requested" ? '<button type="button" class="cancel" data-id="' + h(r.id) + '" style="margin-top:8px">' + L("Cancel", "Annuler") + '</button>' : "") + '</div>';
+    }).join("");
+    // the tab's rounds sent before this phone joined (read-only)
+    if (tr.length) x += '<h2>' + L("Already on the tab", "Déjà sur la note") + '</h2>' + tr.map(function (r) {
+      var s = ST[r.status] || ST.accepted;
+      return '<div class="card tabround" data-round="' + h(r.id) + '"><div class="row"><span class="st ' + h(r.status) + '">' + h(lang === "en" ? s[0] : s[1]) + '</span>' +
+        '<span style="margin-left:auto;font-weight:700">' + money(r.total) + '</span></div>' +
+        r.lines.map(function (l) { return '<div>' + l.quantity + ' × ' + h(nm(l)) + '</div>'; }).join("") + '</div>';
     }).join("");
     // fix #2: while orders wait → "Waiting: X · Confirmed: Y" (a waiting order is not on the tab yet); else "My tab: Y"
     var waiting = v.requests.filter(function (r) { return r.status === "requested"; }).length;
@@ -226,7 +240,16 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
   }
   function loadStart() { return call("GET", "").then(function (r) { S.start = r.status === 200 ? r.body.data : null; render(); }); }
   function loadMenu() { return call("GET", "/menu").then(function (r) { if (dead(r)) return; if (r.status === 200) { S.menu = r.body.data; if (S.menu.table) S.table = Object.assign({}, S.table, S.menu.table); } render(); return loadVisit(); }); }
-  function loadVisit() { return call("GET", "/visit").then(function (r) { if (dead(r)) return; if (r.status === 200) { S.visit = r.body.data; setTiming(r.body.data); } render(); }); }
+  function loadVisit() { return call("GET", "/visit").then(function (r) {
+    if (dead(r)) return;
+    if (r.status === 200) {
+      var d = r.body.data, was = S.visit;
+      S.visit = d; setTiming(d);
+      // re-draw only when what the guest sees changed (the 10 s poll must not disturb the menu)
+      if (was && JSON.stringify([was.requests, was.tab_rounds, was.total, was.joined, was.paused]) === JSON.stringify([d.requests, d.tab_rounds, d.total, d.joined, d.paused])) return;
+    }
+    render();
+  }); }
   function send() {
     var lines = cartLines(); if (!lines.length) return;
     S.busy = true; render();
@@ -284,7 +307,8 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     if (now >= S.timing.end) { loadVisit(); return; }   // the server says why (idle) → closed screen
     if (now >= S.timing.ask) { S.ask = true; var el = document.getElementById("left"); if (el) { var left = Math.max(0, Math.round((S.timing.end - now) / 1000)); el.textContent = Math.floor(left / 60) + ":" + (left % 60 < 10 ? "0" : "") + left % 60; } else render(); }
   }, 1000);
-  setInterval(function () { if (S.token && !S.closed && !document.hidden && S.view === "mine") loadVisit(); }, 10000);
+  // tracking every 10 s on BOTH views: a phone linked to the tab after it claimed (staff accepted a kept order) sees it without a tap
+  setInterval(function () { if (S.token && !S.closed && !document.hidden) loadVisit(); }, 10000);
 
   // boot: the start screen; a saved token for this code resumes (if it is still alive and for this table)
   loadTok();
