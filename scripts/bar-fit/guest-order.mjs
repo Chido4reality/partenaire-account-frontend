@@ -336,7 +336,7 @@ try {
     await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
     await page.locator('.plus[data-id="p2"]').click(); await page.locator("#send").click(); await page.locator(".req").first().waitFor({ timeout: 15000 });
     await page.locator("#end").click(); await page.locator("#endYes").click(); await page.locator("#closed").waitFor({ timeout: 15000 });
-    const box = (await page.locator("#stillWaiting").innerText()).replace(/\s+/g, " ");
+    const box = (await page.locator("#stillWaiting").innerText({ timeout: 3000 }).catch(() => "")).replace(/\s+/g, " ");
     check("O13a I'm done with 1 order waiting → \"Still waiting for the staff: 1 × Orange juice · 1 000 FCFA … no need to order them again. Pay at the bar.\"; Start again (a phone)",
       /Still waiting for the staff/.test(box) && /1 × Orange juice/.test(box) && /1 000 FCFA/.test(box) && /no need to order them again\. Pay at the bar\./.test(box)
       && (await page.locator("#again").innerText()).trim() === "Start again" && (await noHScroll(page)), box);
