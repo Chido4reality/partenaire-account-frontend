@@ -6,6 +6,7 @@
     { "source": "/suppression-compte", "destination": "/suppression-compte.html" },
     { "source": "/learn", "destination": "/learn.html" },
     { "source": "/learn/:slug", "destination": "/learn.html" },
+    { "source": "/order/:code", "destination": "/order.html" },
     { "source": "/((?!api/|assets/|sw\\.js|workbox-|registerSW\\.js|manifest\\.webmanifest).*)", "destination": "/index.html" }
   ]
 }

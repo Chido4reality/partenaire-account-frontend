@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f172a">
+<!-- JOB 3 PHASE 4b (Peter 2026-12-01): the GUEST self-order page. A small standalone page (no app bundle, no images)
+     so it opens fast on a cheap Android over slow data. Served at /order/<code>[?t=<table id>] (vercel.json rewrite);
+     the app's service worker leaves it alone. Talks only to /api/public/bar/<code>/… with the guest token in the
+     X-Guest-Token header (kept in localStorage per code). ?t locks the guest to that table (server: table_locked). -->
+<title>Commander · Order</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--tx:#f1f5f9;--mut:#94a3b8;--acc:#16a34a;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{max-width:560px;margin:0 auto;padding:0 12px 96px;overflow-x:hidden}
+header{display:flex;align-items:center;gap:8px;padding:12px 0;position:sticky;top:0;background:var(--bg);z-index:5}
+header b{flex:1;min-width:0;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:10px 14px;cursor:pointer;min-height:44px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.wide{width:100%}.mut{color:var(--mut);font-size:14px}.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.busy{background:#451a03;border:1px solid var(--warn);color:#fde68a;border-radius:12px;padding:10px 12px;margin:8px 0;font-weight:600}
+.err{color:#fecaca}.ok{color:#bbf7d0}
+h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;color:var(--mut);margin:18px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.tabs{display:flex;gap:6px;margin:4px 0 8px}.tabs button{flex:1}.tabs .on{border-color:var(--tx);font-weight:700}
+.it{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.it .nm{flex:1;min-width:0;overflow-wrap:anywhere}.it .pr{white-space:nowrap;font-weight:700}
+.q{display:flex;align-items:center;gap:6px}.q button{min-width:44px;padding:6px}.q span{min-width:20px;text-align:center;font-weight:700}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#020617;border-top:1px solid var(--line)}
+.bar>div{max-width:536px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.st{font-weight:700}.st.requested{color:var(--warn)}.st.accepted,.st.served{color:#86efac}.st.declined,.st.cancelled{color:#fca5a5}
+.ov{position:fixed;inset:0;background:rgba(2,6,23,.85);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.ov .card{max-width:420px;width:100%}
+.lang{min-height:36px;padding:6px 10px;font-size:14px}
+</style>
+</head>
+<body>
+<div id="app"><p class="mut">…</p></div>
+<script>
+(function () {
+  "use strict";
+  var P = location.pathname.split("/"), CODE = P[2] || "", T = new URLSearchParams(location.search).get("t") || "";
+  var API = "/api/public/bar/" + encodeURIComponent(CODE), KEY = "so-tok:" + CODE;
+  var lang = (function () { try { var l = localStorage.getItem("so-lang"); if (l === "fr" || l === "en") return l; } catch (e) {} return /^en/i.test(navigator.language || "") ? "en" : "fr"; })();
+  var S = { start: null, token: null, table: null, menu: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false };
+  var $app = document.getElementById("app");
+  function L(en, fr) { return lang === "en" ? en : fr; }
+  function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function money(n) { return Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/ | /g, " ") + " FCFA"; }
+  function nm(o) { return (lang === "en" && o.name_en) || o.name || ""; }
+  function saveTok() { try { if (S.token) localStorage.setItem(KEY, JSON.stringify({ token: S.token, table: S.table })); else localStorage.removeItem(KEY); } catch (e) {} }
+  function loadTok() { try { var v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v && v.token) { S.token = v.token; S.table = v.table || null; } } catch (e) {} }
+
+  function call(method, path, body) {
+    var o = { method: method, headers: {} };
+    if (S.token) o.headers["X-Guest-Token"] = S.token;
+    if (body) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+    return fetch(API + path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { status: r.status, body: b || {} }; }); },
+      function () { return { status: 0, body: { code: "offline" } }; });
+  }
+  // a dead visit anywhere → the closed screen
+  function dead(r) {
+    if (r.status === 401 && S.token) { var why = r.body.reason || (r.body.code === "visit_closed" ? "closed" : "lost"); S.token = null; saveTok(); S.closed = why; render(); return true; }
+    return false;
+  }
+  function busyMsg(o) { return (o && (lang === "en" ? o.message_en : o.message_fr)) || L("We're busy — please order with a waiter.", "Nous sommes très occupés — merci de commander auprès d'un serveur."); }
+  function setTiming(d) { if (d && d.ask_at && d.ends_at) S.timing = { ask: Date.parse(d.ask_at), end: Date.parse(d.ends_at) }; }
+
+  // ── screens ──
+  function head() {
+    var s = S.start || {};
+    return '<header><b>' + h(s.business || "") + (s.branch ? ' <span class="mut">· ' + h(s.branch) + '</span>' : "") + '</b>' +
+      (S.table ? '<span id="tbl">' + (S.table.vip ? "👑 " : "") + h(S.table.label) + '</span>' : "") +
+      '<button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>';
+  }
+  function busyBanner(o) { return o && o.paused ? '<div class="busy" id="busy" role="status">' + h(busyMsg(o)) + '</div>' : ""; }
+  function noteHtml() { return S.note ? '<p id="note" class="' + (S.note.ok ? "ok" : "err") + '">' + h(S.note.text) + '</p>' : ""; }
+
+  function badScreen() {
+    return '<header><b></b><button class="lang" id="lang" type="button">' + (lang === "en" ? "FR" : "EN") + '</button></header>' +
+      '<h1 id="bad">' + L("This QR code no longer works", "Ce QR code ne fonctionne plus") + '</h1><p class="mut">' + L("Please ask a waiter.", "Merci de demander à un serveur.") + '</p>';
+  }
+  function startScreen() {
+    var s = S.start, t = T ? tableOf(T) : null, x = head() + busyBanner(s) + '<h1 id="welcome">' + L("Welcome", "Bienvenue") + '</h1>';
+    if (T && !t) return x + '<p id="taken" class="err">' + L("This table's QR no longer works — please ask a waiter.", "Le QR de cette table ne fonctionne plus — merci de demander à un serveur.") + '</p>' + loginLink();
+    if (t) {
+      x += '<p class="card" id="atTable">' + L("You're at", "Vous êtes à la table") + ' <b>' + (t.vip ? "👑 " : "") + h(t.label) + '</b></p>';
+      if (!t.free) return x + '<p id="taken" class="err">' + L("This table is taken — ask a waiter.", "Cette table est occupée — demandez à un serveur.") + '</p>' + loginLink();
+      x += '<button class="pri wide" id="go" type="button"' + (s.paused ? " disabled" : "") + '>' + L("Continue without login", "Continuer sans connexion") + '</button>';
+    } else {
+      x += '<p class="mut">' + L("Pick your table:", "Choisissez votre table :") + '</p><div class="grid" id="picker">' + s.tables.map(function (t) {
+        return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + (t.free && !s.paused ? "" : " disabled") + '>' + (t.vip ? "👑 " : "") + h(t.label) +
+          (t.free ? "" : '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>') + '</button>';
+      }).join("") + '</div>';
+    }
+    return x + noteHtml() + loginLink();
+  }
+  function loginLink() { return '<p style="margin-top:28px"><a href="/login" id="staff" style="color:var(--mut)">' + L("Attendant log in", "Connexion serveur") + '</a></p>'; }
+  function tableOf(id) { return ((S.start && S.start.tables) || []).filter(function (t) { return t.id === id; })[0] || null; }
+
+  function cartLines() { return Object.keys(S.cart).filter(function (k) { return S.cart[k] > 0; }).map(function (k) { return { product_id: k, quantity: S.cart[k] }; }); }
+  function itemOf(id) { return ((S.menu && S.menu.items) || []).filter(function (i) { return i.id === id; })[0]; }
+  function cartTotal() { return cartLines().reduce(function (s, l) { var i = itemOf(l.product_id); return s + (i ? i.price * l.quantity : 0); }, 0); }
+  function qty(id) { var n = S.cart[id] || 0; return '<div class="q"><button type="button" class="minus" data-id="' + h(id) + '"' + (n ? "" : " disabled") + ' aria-label="-">−</button><span>' + n + '</span><button type="button" class="plus" data-id="' + h(id) + '" aria-label="+">+</button></div>'; }
+
+  function menuScreen() {
+    var m = S.menu || { items: [] }, paused = (S.menu && S.menu.paused) || (S.visit && S.visit.paused), x = head() + busyBanner(paused ? (S.menu && S.menu.paused ? S.menu : S.visit) : null);
+    x += '<div class="tabs"><button type="button" id="tabMenu" class="' + (S.view === "menu" ? "on" : "") + '">' + L("Menu", "Menu") + '</button><button type="button" id="tabMine" class="' + (S.view === "mine" ? "on" : "") + '">' + L("My orders", "Mes commandes") + '</button></div>' + noteHtml();
+    if (S.view === "mine") return x + mineScreen();
+    if (!m.items.length) return x + '<p class="mut" id="empty">' + L("Nothing to order right now — ask a waiter.", "Rien à commander pour le moment — demandez à un serveur.") + '</p>';
+    var cats = [], by = {};
+    m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
+    cats.forEach(function (c) {
+      x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
+        return '<div class="it" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '</div><div class="pr">' + (i.vip ? "👑 " : "") + money(i.price) + '</div>' + qty(i.id) + '</div>';
+      }).join("");
+    });
+    var lines = cartLines(), n = lines.reduce(function (s, l) { return s + l.quantity; }, 0);
+    if (n) x += '<div class="bar"><div><button type="button" class="pri wide" id="send"' + (paused || S.busy ? " disabled" : "") + '>' +
+      L("Send", "Envoyer") + ' · ' + n + ' · ' + money(cartTotal()) + '</button>' + (paused ? '<p class="mut" style="margin:6px 0 0">' + L("Sending is off while we're busy.", "L'envoi est coupé pendant l'affluence.") + '</p>' : "") + '</div></div>';
+    return x;
+  }
+  var ST = { requested: ["⏳ Waiting", "⏳ En attente"], accepted: ["✓ Accepted", "✓ Acceptée"], served: ["🍺 Served", "🍺 Servie"], declined: ["✕ Declined", "✕ Refusée"], cancelled: ["✕ Cancelled", "✕ Annulée"] };
+  function mineScreen() {
+    var v = S.visit, x = "";
+    if (!v) return '<p class="mut">…</p>';
+    if (!v.requests.length) x += '<p class="mut" id="none">' + L("No orders yet.", "Pas encore de commande.") + '</p>';
+    x += v.requests.slice().reverse().map(function (r) {
+      var s = ST[r.status] || [r.status, r.status];
+      return '<div class="card req" data-req="' + h(r.id) + '"><div class="row"><span class="st ' + h(r.status) + '">' + h(lang === "en" ? s[0] : s[1]) + '</span>' +
+        (r.total != null ? '<span style="margin-left:auto;font-weight:700">' + money(r.total) + '</span>' : "") + '</div>' +
+        r.lines.map(function (l) { return '<div>' + l.quantity + ' × ' + h(nm(l)) + '</div>'; }).join("") +
+        (r.status === "declined" && r.reason ? '<div class="mut">' + h(r.reason) + '</div>' : "") +
+        (r.status === "requested" ? '<button type="button" class="cancel" data-id="' + h(r.id) + '" style="margin-top:8px">' + L("Cancel", "Annuler") + '</button>' : "") + '</div>';
+    }).join("");
+    x += '<p class="card" id="total">' + L("My tab", "Ma note") + ' : <b>' + money(v.total) + '</b><br><span class="mut">' + L("Pay at the bar.", "Payez au comptoir.") + '</span></p>';
+    var waiting = v.requests.filter(function (r) { return r.status === "requested"; }).length;
+    if (S.confirmEnd) {
+      x += '<div class="card" id="endBox" role="dialog"><b>' + L("Stop ordering from this phone?", "Arrêter de commander depuis ce téléphone ?") + '</b><p>' +
+        L("Your tab stays open — pay at the bar.", "Votre note reste ouverte — payez au comptoir.") +
+        (waiting ? " " + (lang === "en" ? waiting + " waiting order" + (waiting > 1 ? "s" : "") + " will be cancelled." : waiting + " commande" + (waiting > 1 ? "s" : "") + " en attente " + (waiting > 1 ? "seront annulées." : "sera annulée.")) : "") +
+        " " + L("To order more later, ask a waiter.", "Pour recommander ensuite, demandez à un serveur.") + '</p><div class="row"><button type="button" class="pri" id="endYes">' +
+        L("Yes, I'm done", "Oui, j'ai fini") + '</button><button type="button" id="endNo">' + L("Back", "Retour") + '</button></div></div>';
+    } else x += '<button type="button" class="wide" id="end">' + L("I'm done ordering", "J'ai fini de commander") + '</button>';
+    return x;
+  }
+  var WHY = {
+    tab_paid: ["Your bill is paid. Thank you!", "Votre note est payée. Merci !"],
+    tab_cancelled: ["This table's tab was closed.", "La note de cette table a été fermée."],
+    staff: ["Staff stopped phone orders for this table. Your tab stays open — pay at the bar.", "Le personnel a arrêté les commandes par téléphone pour cette table. Votre note reste ouverte — payez au comptoir."],
+    idle: ["This phone was inactive for too long.", "Ce téléphone est resté inactif trop longtemps."],
+    guest: ["You stopped ordering from this phone. Your tab stays open — pay at the bar. To order more, ask a waiter.", "Vous avez arrêté de commander depuis ce téléphone. Votre note reste ouverte — payez au comptoir. Pour recommander, demandez à un serveur."],
+    new_codes: ["Phone ordering was reset — ask a waiter.", "La commande par téléphone a été réinitialisée — demandez à un serveur."],
+    self_order_off: ["Phone ordering is off — ask a waiter.", "La commande par téléphone est coupée — demandez à un serveur."]
+  };
+  function closedScreen() {
+    var w = WHY[S.closed] || ["This visit is closed.", "Cette visite est terminée."];
+    return head() + '<h1 id="closed">' + L("Thank you — this visit is closed", "Merci — cette visite est terminée") + '</h1><p id="why" data-why="' + h(S.closed) + '">' + h(lang === "en" ? w[0] : w[1]) + '</p>' +
+      '<button type="button" id="again">' + L("Start again", "Recommencer") + '</button>';
+  }
+  function askOverlay() {
+    if (!S.ask || !S.timing) return "";
+    var left = Math.max(0, Math.round((S.timing.end - Date.now()) / 1000)), mm = Math.floor(left / 60), ss = left % 60;
+    return '<div class="ov" id="ask" role="dialog"><div class="card"><h1 style="margin-top:0">' + L("Are you still there?", "Êtes-vous toujours là ?") + '</h1><p>' +
+      L("This phone stops ordering in ", "Ce téléphone arrête de commander dans ") + '<b id="left">' + mm + ":" + (ss < 10 ? "0" : "") + ss + '</b>.</p>' +
+      '<button type="button" class="pri wide" id="alive">' + L("Yes, I'm here", "Oui, je suis là") + '</button></div></div>';
+  }
+  function render() {
+    document.documentElement.lang = lang;
+    var x;
+    if (S.closed) x = closedScreen();
+    else if (!S.start) x = badScreen();
+    else if (!S.token) x = startScreen();
+    else x = menuScreen() + askOverlay();
+    $app.innerHTML = x;
+  }
+
+  // ── actions ──
+  function claim(id) {
+    S.busy = true; S.note = null;
+    var body = { table_id: id }; if (T) body.link_table_id = T;
+    return call("POST", "/visits", body).then(function (r) {
+      S.busy = false;
+      if (r.status === 201) { S.token = r.body.data.token; S.table = r.body.data.table; setTiming(r.body.data); saveTok(); S.view = "menu"; return loadMenu(); }
+      var c = r.body.code;
+      S.note = { ok: false, text: c === "table_taken" ? L("This table was just taken — ask a waiter.", "Cette table vient d'être prise — demandez à un serveur.")
+        : c === "self_order_paused" ? busyMsg(r.body) : c === "too_many_visits" ? L("Too many tries — wait a few minutes.", "Trop d'essais — patientez quelques minutes.")
+        : L("Could not start — try again.", "Impossible de commencer — réessayez.") };
+      return loadStart();
+    });
+  }
+  function loadStart() { return call("GET", "").then(function (r) { S.start = r.status === 200 ? r.body.data : null; render(); }); }
+  function loadMenu() { return call("GET", "/menu").then(function (r) { if (dead(r)) return; if (r.status === 200) { S.menu = r.body.data; if (S.menu.table) S.table = Object.assign({}, S.table, S.menu.table); } render(); return loadVisit(); }); }
+  function loadVisit() { return call("GET", "/visit").then(function (r) { if (dead(r)) return; if (r.status === 200) { S.visit = r.body.data; setTiming(r.body.data); } render(); }); }
+  function send() {
+    var lines = cartLines(); if (!lines.length) return;
+    S.busy = true; render();
+    call("POST", "/requests", { lines: lines }).then(function (r) {
+      S.busy = false;
+      if (dead(r)) return;
+      if (r.status === 201) { S.cart = {}; S.view = "mine"; S.note = { ok: true, text: r.body.data.status === "accepted" ? L("Sent — accepted.", "Envoyée — acceptée.") : L("Sent — a waiter confirms in a moment.", "Envoyée — un serveur confirme dans un instant.") }; return loadVisit(); }
+      var c = r.body.code;
+      S.note = { ok: false, text: c === "self_order_paused" ? busyMsg(r.body) : c === "not_available" ? L("Some items just ran out — the menu is updated.", "Certains articles viennent de manquer — le menu est à jour.")
+        : c === "too_many_waiting" ? L("You already have orders waiting — wait for the waiter.", "Vous avez déjà des commandes en attente — attendez le serveur.")
+        : c === "too_many_orders" ? L("Too many orders — wait a few minutes.", "Trop de commandes — patientez quelques minutes.") : L("Not sent — try again.", "Non envoyée — réessayez.") };
+      if (c === "not_available") { (r.body.product_ids || []).forEach(function (id) { delete S.cart[id]; }); return loadMenu(); }
+      if (c === "self_order_paused") return loadMenu();
+      render();
+    });
+  }
+  function endVisit() {
+    S.busy = true;
+    call("POST", "/visit/end", {}).then(function (r) {
+      S.busy = false; S.confirmEnd = false;
+      if (r.status === 200 || r.status === 401) { S.token = null; saveTok(); S.closed = r.status === 200 ? "guest" : (r.body.reason || "closed"); render(); return; }
+      S.note = { ok: false, text: L("Could not stop — ask a waiter.", "Impossible d'arrêter — demandez à un serveur.") }; render();
+    });
+  }
+
+  $app.addEventListener("click", function (e) {
+    var b = e.target.closest("button,a"); if (!b || b.disabled) return;
+    var id = b.getAttribute("data-id");
+    if (b.id === "lang") { lang = lang === "en" ? "fr" : "en"; try { localStorage.setItem("so-lang", lang); } catch (x) {} render(); }
+    else if (b.id === "go") claim(T);
+    else if (b.classList.contains("pick")) claim(id);
+    else if (b.classList.contains("plus")) { S.cart[id] = Math.min(20, (S.cart[id] || 0) + 1); render(); }
+    else if (b.classList.contains("minus")) { S.cart[id] = Math.max(0, (S.cart[id] || 0) - 1); render(); }
+    else if (b.id === "send") send();
+    else if (b.id === "tabMenu") { S.view = "menu"; S.note = null; render(); }
+    else if (b.id === "tabMine") { S.view = "mine"; S.note = null; render(); loadVisit(); }
+    else if (b.classList.contains("cancel")) call("POST", "/requests/" + encodeURIComponent(id) + "/cancel", {}).then(function (r) { if (!dead(r)) loadVisit(); });
+    else if (b.id === "end") { S.confirmEnd = true; render(); }
+    else if (b.id === "endNo") { S.confirmEnd = false; render(); }
+    else if (b.id === "endYes") endVisit();
+    else if (b.id === "alive") call("POST", "/visit/alive", {}).then(function (r) { if (dead(r)) return; setTiming(r.body.data); S.ask = false; render(); });
+    else if (b.id === "again") { S.closed = null; S.menu = null; S.visit = null; S.cart = {}; S.table = null; loadStart(); }
+  });
+
+  // timers: "still there?" at ask_at, closed at ends_at; tracking every 10 s
+  setInterval(function () {
+    if (!S.token || !S.timing || S.closed) return;
+    var now = Date.now();
+    if (now >= S.timing.end) { loadVisit(); return; }   // the server says why (idle) → closed screen
+    if (now >= S.timing.ask) { S.ask = true; var el = document.getElementById("left"); if (el) { var left = Math.max(0, Math.round((S.timing.end - now) / 1000)); el.textContent = Math.floor(left / 60) + ":" + (left % 60 < 10 ? "0" : "") + left % 60; } else render(); }
+  }, 1000);
+  setInterval(function () { if (S.token && !S.closed && !document.hidden && S.view === "mine") loadVisit(); }, 10000);
+
+  // boot: the start screen; a saved token for this code resumes (if it is still alive and for this table)
+  loadTok();
+  if (S.token && T && S.table && S.table.id && S.table.id !== T) { S.token = null; saveTok(); }
+  loadStart().then(function () { if (S.start && S.token) loadMenu(); });
+})();
+</script>
+</body>
+</html>
