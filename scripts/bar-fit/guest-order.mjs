@@ -15,6 +15,9 @@
 //   O6        "Are you still there?" at ask_at → Yes → POST /visit/alive → gone; past ends_at → closed (idle)
 //   O7        unknown code → "This QR code no longer works"
 //   O8        table QR of a TAKEN table → "This table is taken — ask a waiter", no Continue, no claim
+//   O10/O10F  REJOIN LINK (Peter's failing sequence): plain claim; the server then links the visit to T2's tab →
+//             within one 10 s poll the menu shows "You're joining T2's open tab"; My orders: "Already on the tab" round
+//             2 000 + "My tab : 2 000 FCFA"; 360 px
 //   O9 / O9F  rejoin (fix #5): table QR of a joinable table → "You're joining T2's open tab"; Continue → "You joined
 //             T2's open tab."; the picker labels it "Open tab — join"
 import { createServer } from "node:http";
@@ -69,7 +72,9 @@ function fake(o = {}) {
     if (method === "GET" && path === "/visit") {
       if (o.idleAfter && Date.now() > o.idleAfter) { st.closed = "idle"; return [401, { success: false, code: "visit_closed", reason: "idle" }]; }
       const sum = (f) => st.requests.filter(f).reduce((s, r) => s + (r.total || 0), 0);
-      return [200, { success: true, data: { table: { label: "T2", vip: true }, requests: st.requests, total: sum((r) => r.status === "accepted" || r.status === "served"),
+      const lk = st.linked;   // REJOIN: the server linked this visit to a tab that already has rounds
+      return [200, { success: true, data: { table: { label: "T2", vip: true }, requests: st.requests, total: (lk ? lk.total : 0) + sum((r) => r.status === "accepted" || r.status === "served"),
+        tab_rounds: lk ? lk.tab_rounds : [], joined: !!lk,
         waiting_total: sum((r) => r.status === "requested"), waiting_count: st.requests.filter((r) => r.status === "requested").length, ...pz(), ...st.timing } }];
     }
     if (method === "POST" && path === "/requests") {
@@ -252,6 +257,24 @@ try {
     check(`${C}c the shop-wide picker labels T2 "${fr ? "Note ouverte — rejoindre" : "Open tab — join"}" (enabled)`, t2.includes(fr ? "Note ouverte — rejoindre" : "Open tab — join")
       && !(await p.page.locator('.pick[data-id="t2"]').isDisabled()), t2);
     check(`${C} no page errors`, !errs.length && !p.errs.length, errs.concat(p.errs).join(" | ")); await p.ctx.close(); await ctx.close();
+  }
+  for (const C of ["O10", "O10F"]) if (run(C)) {
+    console.log(`── ${C} linked after the claim (${C === "O10F" ? "FR" : "EN"}) ──`);
+    const fr = C === "O10F", st = fake(), { page, ctx, errs } = await open(st, { t: "t2", lang: fr ? "fr" : "en" });
+    await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
+    const before = await page.locator("#joinedLine").count();
+    st.linked = { total: 2000, tab_rounds: [{ id: "rd1", round_no: 1, status: "accepted", total: 2000, lines: [{ product_id: "p3", name: "Brochettes", name_en: "Skewers", quantity: 1 }] }] };
+    await page.locator("#joinedLine").waitFor({ timeout: 15000 });
+    const jl = (await page.locator("#joinedLine").innerText()).trim();
+    const want = fr ? "Vous rejoignez la note ouverte de T2." : "You're joining T2's open tab.";
+    check(`${C}a plain claim (no line yet) → the server links the visit → within one poll the MENU shows "${want}"; the menu still usable; 360 px`,
+      before === 0 && jl === want && (await page.locator(".plus").count()) === 3 && (await noHScroll(page)), jl);
+    await page.locator("#tabMine").click(); await page.locator(".tabround").waitFor({ timeout: 15000 });
+    const m = await txt(page), box = (await page.locator("#total").innerText()).replace(/\s+/g, " ");
+    check(`${C}b My orders: "${fr ? "Déjà sur la note" : "Already on the tab"}" round 1 × ${fr ? "Brochettes" : "Skewers"} 2 000 FCFA; "${fr ? "Ma note" : "My tab"} : 2 000 FCFA"; never "No orders yet."; 360 px`,
+      m.includes(fr ? "DÉJÀ SUR LA NOTE" : "ALREADY ON THE TAB") && m.includes(fr ? "1 × Brochettes" : "1 × Skewers") && m.includes("2 000 FCFA")
+      && box.includes((fr ? "Ma note" : "My tab") + " : 2 000 FCFA") && !m.includes(fr ? "Pas encore de commande." : "No orders yet.") && (await noHScroll(page)), m.slice(0, 400) + " | " + box);
+    check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
   }
 } catch (e) { check("harness ran to the end", false, e.stack || e.message); }
 await browser.close(); if (server) server.close();
