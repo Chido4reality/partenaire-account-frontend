@@ -45,7 +45,7 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
   var P = location.pathname.split("/"), CODE = P[2] || "", T = new URLSearchParams(location.search).get("t") || "";
   var API = "/api/public/bar/" + encodeURIComponent(CODE), KEY = "so-tok:" + CODE;
   var lang = (function () { try { var l = localStorage.getItem("so-lang"); if (l === "fr" || l === "en") return l; } catch (e) {} return /^en/i.test(navigator.language || "") ? "en" : "fr"; })();
-  var S = { start: null, token: null, table: null, menu: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false };
+  var S = { start: null, token: null, table: null, menu: null, preview: null, visit: null, cart: {}, view: "menu", note: null, timing: null, closed: null, confirmEnd: false, ask: false, busy: false };
   var $app = document.getElementById("app");
   function L(en, fr) { return lang === "en" ? en : fr; }
   function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -89,16 +89,34 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     if (t) {
       x += '<p class="card" id="atTable">' + L("You're at", "Vous êtes à la table") + ' <b>' + (t.vip ? "👑 " : "") + h(t.label) + '</b></p>';
       if (!t.free) return x + '<p id="taken" class="err">' + L("This table is taken — ask a waiter.", "Cette table est occupée — demandez à un serveur.") + '</p>' + loginLink();
-      x += '<button class="pri wide" id="go" type="button"' + (s.paused ? " disabled" : "") + '>' + L("Continue without login", "Continuer sans connexion") + '</button>';
+      if (t.join && !s.paused) x += '<p class="card ok" id="join">' + L("You're joining " + h(t.label) + "'s open tab.", "Vous rejoignez la note ouverte de " + h(t.label) + ".") + '</p>';
+      // fix #3: paused → the menu can still be READ (prices, no + / Send); the server refuses claim + requests anyway
+      x += s.paused ? '<button class="wide" id="peek" type="button">' + L("See the menu", "Voir le menu") + '</button>'
+        : '<button class="pri wide" id="go" type="button">' + L("Continue without login", "Continuer sans connexion") + '</button>';
     } else {
       x += '<p class="mut">' + L("Pick your table:", "Choisissez votre table :") + '</p><div class="grid" id="picker">' + s.tables.map(function (t) {
         return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + (t.free && !s.paused ? "" : " disabled") + '>' + (t.vip ? "👑 " : "") + h(t.label) +
-          (t.free ? "" : '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>') + '</button>';
+          (!t.free ? '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>'
+            : t.join ? '<br><span class="mut">' + L("Open tab — join", "Note ouverte — rejoindre") + '</span>' : "") + '</button>';
       }).join("") + '</div>';
+      if (s.paused) x += '<button class="wide" id="peek" type="button" style="margin-top:10px">' + L("See the menu", "Voir le menu") + '</button>';
     }
     return x + noteHtml() + loginLink();
   }
-  function loginLink() { return '<p style="margin-top:28px"><a href="/login" id="staff" style="color:var(--mut)">' + L("Attendant log in", "Connexion serveur") + '</a></p>'; }
+  // fix #3: the read-only menu while paused (GET /preview: no visit, no token)
+  function previewScreen() {
+    var m = S.preview, x = head() + busyBanner(m) + '<h1>' + L("Menu", "Menu") + '</h1><p class="mut" id="ro">' + L("Ordering from this phone is paused — prices only.", "La commande par téléphone est en pause — prix seulement.") + '</p>';
+    if (!m.items.length) x += '<p class="mut" id="empty">' + L("Nothing to order right now — ask a waiter.", "Rien à commander pour le moment — demandez à un serveur.") + '</p>';
+    var cats = [], by = {};
+    m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
+    cats.forEach(function (c) {
+      x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
+        return '<div class="it ro" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '</div><div class="pr">' + (i.vip ? "👑 " : "") + money(i.price) + '</div></div>';
+      }).join("");
+    });
+    return x + '<button type="button" class="wide" id="back" style="margin-top:16px">' + L("Back", "Retour") + '</button>' + loginLink();
+  }
+  function loginLink() { return '<p style="margin-top:28px"><a href="/login" id="staff" style="color:var(--mut)">' + L("Staff log in", "Connexion du personnel") + '</a></p>'; }
   function tableOf(id) { return ((S.start && S.start.tables) || []).filter(function (t) { return t.id === id; })[0] || null; }
 
   function cartLines() { return Object.keys(S.cart).filter(function (k) { return S.cart[k] > 0; }).map(function (k) { return { product_id: k, quantity: S.cart[k] }; }); }
@@ -136,14 +154,19 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
         (r.status === "declined" && r.reason ? '<div class="mut">' + h(r.reason) + '</div>' : "") +
         (r.status === "requested" ? '<button type="button" class="cancel" data-id="' + h(r.id) + '" style="margin-top:8px">' + L("Cancel", "Annuler") + '</button>' : "") + '</div>';
     }).join("");
-    x += '<p class="card" id="total">' + L("My tab", "Ma note") + ' : <b>' + money(v.total) + '</b><br><span class="mut">' + L("Pay at the bar.", "Payez au comptoir.") + '</span></p>';
+    // fix #2: while orders wait → "Waiting: X · Confirmed: Y" (a waiting order is not on the tab yet); else "My tab: Y"
     var waiting = v.requests.filter(function (r) { return r.status === "requested"; }).length;
+    var wTot = v.waiting_total != null ? v.waiting_total : v.requests.reduce(function (s, r) { return s + (r.status === "requested" ? (r.total || 0) : 0); }, 0);
+    x += '<p class="card" id="total">' + (waiting
+      ? L("Waiting", "En attente") + ' : <b id="wsum">' + money(wTot) + '</b> · ' + L("Confirmed", "Confirmé") + ' : <b id="csum">' + money(v.total) + '</b>'
+      : L("My tab", "Ma note") + ' : <b id="csum">' + money(v.total) + '</b>') + '<br><span class="mut">' + L("Pay at the bar.", "Payez au comptoir.") + '</span></p>';
     if (S.confirmEnd) {
-      x += '<div class="card" id="endBox" role="dialog"><b>' + L("Stop ordering from this phone?", "Arrêter de commander depuis ce téléphone ?") + '</b><p>' +
-        L("Your tab stays open — pay at the bar.", "Votre note reste ouverte — payez au comptoir.") +
-        (waiting ? " " + (lang === "en" ? waiting + " waiting order" + (waiting > 1 ? "s" : "") + " will be cancelled." : waiting + " commande" + (waiting > 1 ? "s" : "") + " en attente " + (waiting > 1 ? "seront annulées." : "sera annulée.")) : "") +
-        " " + L("To order more later, ask a waiter.", "Pour recommander ensuite, demandez à un serveur.") + '</p><div class="row"><button type="button" class="pri" id="endYes">' +
-        L("Yes, I'm done", "Oui, j'ai fini") + '</button><button type="button" id="endNo">' + L("Back", "Retour") + '</button></div></div>';
+      // fix #1: finishing does NOT cancel anything — orders already sent stay waiting for staff
+      x += '<div class="card" id="endBox" role="dialog"><b>' + L("Finish ordering?", "Terminer la commande ?") + '</b><p>' +
+        L("Your orders already sent will still be prepared. Your tab stays open — pay at the bar.",
+          "Vos commandes déjà envoyées seront quand même préparées. Votre note reste ouverte — payez au comptoir.") +
+        '</p><div class="row"><button type="button" class="pri" id="endYes">' +
+        L("Yes, finish", "Oui, terminer") + '</button><button type="button" id="endNo">' + L("Back", "Retour") + '</button></div></div>';
     } else x += '<button type="button" class="wide" id="end">' + L("I'm done ordering", "J'ai fini de commander") + '</button>';
     return x;
   }
@@ -152,7 +175,8 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     tab_cancelled: ["This table's tab was closed.", "La note de cette table a été fermée."],
     staff: ["Staff stopped phone orders for this table. Your tab stays open — pay at the bar.", "Le personnel a arrêté les commandes par téléphone pour cette table. Votre note reste ouverte — payez au comptoir."],
     idle: ["This phone was inactive for too long.", "Ce téléphone est resté inactif trop longtemps."],
-    guest: ["You stopped ordering from this phone. Your tab stays open — pay at the bar. To order more, ask a waiter.", "Vous avez arrêté de commander depuis ce téléphone. Votre note reste ouverte — payez au comptoir. Pour recommander, demandez à un serveur."],
+    guest: ["You finished ordering from this phone. Your orders already sent will still be prepared. Your tab stays open — pay at the bar. To order more on the same tab, scan the table's QR again (any phone at the table).",
+      "Vous avez terminé de commander depuis ce téléphone. Vos commandes déjà envoyées seront quand même préparées. Votre note reste ouverte — payez au comptoir. Pour commander encore sur la même note, scannez à nouveau le QR de la table (n'importe quel téléphone de la table)."],
     new_codes: ["Phone ordering was reset — ask a waiter.", "La commande par téléphone a été réinitialisée — demandez à un serveur."],
     self_order_off: ["Phone ordering is off — ask a waiter.", "La commande par téléphone est coupée — demandez à un serveur."]
   };
@@ -173,6 +197,7 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     var x;
     if (S.closed) x = closedScreen();
     else if (!S.start) x = badScreen();
+    else if (!S.token && S.preview) x = previewScreen();
     else if (!S.token) x = startScreen();
     else x = menuScreen() + askOverlay();
     $app.innerHTML = x;
@@ -184,7 +209,14 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     var body = { table_id: id }; if (T) body.link_table_id = T;
     return call("POST", "/visits", body).then(function (r) {
       S.busy = false;
-      if (r.status === 201) { S.token = r.body.data.token; S.table = r.body.data.table; setTiming(r.body.data); saveTok(); S.view = "menu"; return loadMenu(); }
+      if (r.status === 201) {
+        var d = r.body.data;
+        S.token = d.token; S.table = d.table; setTiming(d); saveTok(); S.view = "menu"; S.preview = null;
+        if (d.joined_tab) S.note = { ok: true, text: L("You joined " + d.table.label + "'s open tab.", "Vous avez rejoint la note ouverte de " + d.table.label + ".") };
+        // fix #4: the claim answer carries the menu → no second round trip before the menu shows
+        if (d.menu && d.menu.items) { S.menu = d.menu; if (d.menu.table) S.table = Object.assign({}, S.table, d.menu.table); render(); return loadVisit(); }
+        return loadMenu();
+      }
       var c = r.body.code;
       S.note = { ok: false, text: c === "table_taken" ? L("This table was just taken — ask a waiter.", "Cette table vient d'être prise — demandez à un serveur.")
         : c === "self_order_paused" ? busyMsg(r.body) : c === "too_many_visits" ? L("Too many tries — wait a few minutes.", "Trop d'essais — patientez quelques minutes.")
@@ -226,6 +258,12 @@ h1{font-size:22px;margin:16px 0 4px;overflow-wrap:anywhere}h2{font-size:15px;col
     if (b.id === "lang") { lang = lang === "en" ? "fr" : "en"; try { localStorage.setItem("so-lang", lang); } catch (x) {} render(); }
     else if (b.id === "go") claim(T);
     else if (b.classList.contains("pick")) claim(id);
+    else if (b.id === "peek") call("GET", "/preview" + (T ? "?table_id=" + encodeURIComponent(T) : "")).then(function (r) {
+      if (r.status === 200) { S.preview = r.body.data; S.note = null; render(); return; }
+      if (r.body.code === "not_paused") return loadStart();   // the pause just ended → the normal start screen
+      S.note = { ok: false, text: L("Could not open the menu — try again.", "Impossible d'ouvrir le menu — réessayez.") }; render();
+    });
+    else if (b.id === "back") { S.preview = null; loadStart(); }
     else if (b.classList.contains("plus")) { S.cart[id] = Math.min(20, (S.cart[id] || 0) + 1); render(); }
     else if (b.classList.contains("minus")) { S.cart[id] = Math.max(0, (S.cart[id] || 0) - 1); render(); }
     else if (b.id === "send") send();

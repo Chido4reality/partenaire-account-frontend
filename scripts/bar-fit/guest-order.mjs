@@ -2,16 +2,21 @@
 // answered by a mock below (a small fake server per case); nothing reaches the staging server.
 //   ORDER_URL=https://staging.stenamo.com → the DEPLOYED page; unset → a local server serving public/order.html.
 //   ORDER_ONLY=<case> → one case (run one per call). Cases:
-//   O1 / O1F  table QR (?t=): shop + branch, "You're at T2", NO picker; Continue → claim with link_table_id; VIP menu
-//             prices 👑 by category; 360 px: no horizontal scroll (start, menu)
+//   O1 / O1F  table QR (?t=): shop + branch, "You're at T2", NO picker; Continue → claim with link_table_id; the menu
+//             comes IN the claim answer (fix #4: no GET /menu); VIP prices 👑 by category; "Staff log in" /
+//             "Connexion du personnel" (fix #6); 360 px: no horizontal scroll (start, menu)
 //   O2        shop-wide QR: picker = free tables enabled, taken disabled "Taken — ask a waiter"; no link_table_id sent
-//   O3        cart + / −, Send → POST lines; My orders ⏳ Waiting + tab total; Cancel → POST cancel; 360 px (My orders)
-//   O4 / O4F  paused: start banner + Continue disabled; menu banner (the server's text) + Send disabled
-//   O5 / O5F  "I'm done": the honest confirm (tab stays open, N waiting cancelled, ask a waiter — never "free"),
-//             Yes → POST /visit/end → closed screen (reason guest)
+//   O3        cart + / −, Send → POST lines; My orders: the card's own total; "Waiting: X · Confirmed: Y" (fix #2);
+//             Cancel → POST cancel → "My tab"; 360 px (My orders)
+//   O4 / O4F  paused (fix #3): start banner, no Continue; "See the menu" → GET /preview → read-only menu (prices, no
+//             + / Send), no claim; a phone already in: banner + Send disabled
+//   O5 / O5F  "I'm done" (fix #1): "Finish ordering?" — orders already sent still prepared, tab open; nothing about
+//             cancelling; Yes → POST /visit/end → closed screen (reason guest) with the same words + scan the QR again
 //   O6        "Are you still there?" at ask_at → Yes → POST /visit/alive → gone; past ends_at → closed (idle)
 //   O7        unknown code → "This QR code no longer works"
 //   O8        table QR of a TAKEN table → "This table is taken — ask a waiter", no Continue, no claim
+//   O9 / O9F  rejoin (fix #5): table QR of a joinable table → "You're joining T2's open tab"; Continue → "You joined
+//             T2's open tab."; the picker labels it "Open tab — join"
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -53,21 +58,30 @@ function fake(o = {}) {
     if (st.closed && path !== "") return [401, { success: false, code: "visit_closed", reason: st.closed }];
     if (method === "GET" && path === "") return [200, { success: true, data: { business: "Chez Ada", branch: "Bonaberri", languages: ["fr", "en"], ...pz(), idle_min: 30, confirm_min: 5,
       tables: o.tables || TABLES } }];
-    if (method === "POST" && path === "/visits") return [201, { success: true, data: { token: "tok_" + "x".repeat(40), table: { id: body.table_id, label: (o.tables || TABLES).find((t) => t.id === body.table_id)?.label, vip: body.table_id === "t2" }, ...st.timing } }];
+    if (method === "POST" && path === "/visits") {
+      const tb = (o.tables || TABLES).find((t) => t.id === body.table_id) || {};
+      return [201, { success: true, data: { token: "tok_" + "x".repeat(40), table: { id: body.table_id, label: tb.label, vip: body.table_id === "t2" }, joined_tab: tb.join === true, ...st.timing,
+        menu: { table: { label: tb.label, vip: body.table_id === "t2" }, ...pz(), items: ITEMS } } }];   // fix #4: the claim answer carries the menu
+    }
     if (method === "GET" && path === "/menu") return [200, { success: true, data: { table: { label: "T2", vip: true }, ...pz(), items: ITEMS } }];
+    if (method === "GET" && path.startsWith("/preview")) return st.paused ? [200, { success: true, data: { read_only: true, table: { label: "T2", vip: true }, ...pz(), items: ITEMS } }]
+      : [409, { success: false, code: "not_paused" }];
     if (method === "GET" && path === "/visit") {
       if (o.idleAfter && Date.now() > o.idleAfter) { st.closed = "idle"; return [401, { success: false, code: "visit_closed", reason: "idle" }]; }
-      return [200, { success: true, data: { table: { label: "T2", vip: true }, requests: st.requests, total: st.requests.reduce((s, r) => s + (r.total || 0), 0), ...pz(), ...st.timing } }];
+      const sum = (f) => st.requests.filter(f).reduce((s, r) => s + (r.total || 0), 0);
+      return [200, { success: true, data: { table: { label: "T2", vip: true }, requests: st.requests, total: sum((r) => r.status === "accepted" || r.status === "served"),
+        waiting_total: sum((r) => r.status === "requested"), waiting_count: st.requests.filter((r) => r.status === "requested").length, ...pz(), ...st.timing } }];
     }
     if (method === "POST" && path === "/requests") {
       const id = "rq" + (st.requests.length + 1);
-      st.requests.push({ id, status: "requested", reason: null, lines: body.lines.map((l) => ({ ...l, name: ITEMS.find((i) => i.id === l.product_id).name, name_en: ITEMS.find((i) => i.id === l.product_id).name_en })), total: null });
+      st.requests.push({ id, status: "requested", reason: null, lines: body.lines.map((l) => ({ ...l, name: ITEMS.find((i) => i.id === l.product_id).name, name_en: ITEMS.find((i) => i.id === l.product_id).name_en })),
+        total: body.lines.reduce((s, l) => s + ITEMS.find((i) => i.id === l.product_id).price * l.quantity, 0), estimate: true });
       return [201, { success: true, data: { id, status: "requested" } }];
     }
     const mc = path.match(/^\/requests\/([^/]+)\/cancel$/);
-    if (method === "POST" && mc) { const r = st.requests.find((x) => x.id === mc[1]); if (r) r.status = "cancelled"; return [200, { success: true, data: { id: mc[1], status: "cancelled" } }]; }
+    if (method === "POST" && mc) { const r = st.requests.find((x) => x.id === mc[1]); if (r) { r.status = "cancelled"; r.total = null; delete r.estimate; } return [200, { success: true, data: { id: mc[1], status: "cancelled" } }]; }
     if (method === "POST" && path === "/visit/alive") { st.timing = timing(); return [200, { success: true, data: st.timing }]; }
-    if (method === "POST" && path === "/visit/end") { st.closed = "guest"; return [200, { success: true, data: { closed: true, cancelled: st.requests.filter((r) => r.status === "requested").length, tab_open: true } }]; }
+    if (method === "POST" && path === "/visit/end") { st.closed = "guest"; return [200, { success: true, data: { closed: true, kept: st.requests.filter((r) => r.status === "requested").length, tab_open: true } }]; }
     return [404, { success: false, code: "not_found" }];
   };
   return st;
@@ -84,7 +98,7 @@ async function open(st, { t = "", lang = "en", width = 360 } = {}) {
     const m = u.pathname.match(/^\/api\/public\/bar\/[^/]+(\/.*)?$/);
     if (m) {
       let body = null; try { body = route.request().postDataJSON(); } catch {}
-      const [s, b] = st.handle(route.request().method(), m[1] || "", body);
+      const [s, b] = st.handle(route.request().method(), (m[1] || "") + u.search, body);   // the query string kept (GET /preview?table_id=)
       return route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     }
     if (u.origin !== new URL(BASE).origin) return route.abort();
@@ -105,12 +119,16 @@ try {
     const s = await txt(page);
     check(`${C}a shop + branch, "${fr ? "Vous êtes à la table" : "You're at"} 👑 T2", no table picker, 360 px no side scroll`, s.includes("Chez Ada") && s.includes("Bonaberri")
       && s.includes(fr ? "Vous êtes à la table 👑 T2" : "You're at 👑 T2") && (await page.locator("#picker").count()) === 0 && (await noHScroll(page)), s.slice(0, 300));
+    const staff = (await page.locator("#staff").innerText()).trim();
+    check(`${C}c the staff link reads "${fr ? "Connexion du personnel" : "Staff log in"}" → /login`, staff === (fr ? "Connexion du personnel" : "Staff log in")
+      && (await page.locator("#staff").getAttribute("href")) === "/login", staff);
     await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
     const claim = st.calls.find((c) => c.path === "/visits");
     const m = await txt(page);
-    check(`${C}b Continue → claim { table_id: t2, link_table_id: t2 }; menu by category (${fr ? "Boissons / Grillades" : "Drinks / Grill"}), VIP price 👑 1 500 FCFA; 360 px no side scroll`,
+    check(`${C}b Continue → claim { table_id: t2, link_table_id: t2 }; the menu from the claim answer (NO GET /menu); by category (${fr ? "Boissons / Grillades" : "Drinks / Grill"}), VIP price 👑 1 500 FCFA; 360 px no side scroll`,
       claim?.body?.table_id === "t2" && claim?.body?.link_table_id === "t2" && m.includes(fr ? "BOISSONS" : "DRINKS") && m.includes(fr ? "GRILLADES" : "GRILL")
-      && m.includes("👑 1 500 FCFA") && m.includes(fr ? "Bière 33cl" : "Beer 33cl") && (await noHScroll(page)), JSON.stringify(claim) + " | " + m.slice(0, 300));
+      && !st.calls.some((c) => c.path === "/menu")
+      && m.includes("👑 1 500 FCFA") && m.includes(fr ? "Bière 33cl" : "Beer 33cl") && (await noHScroll(page)), JSON.stringify(claim) + " | " + JSON.stringify(st.calls.map((c) => c.path)) + " | " + m.slice(0, 300));
     check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
   }
   if (run("O2")) {
@@ -136,9 +154,13 @@ try {
     check("O3a + + on beer, + − on skewers → Send · 2 · 3 000 FCFA → ONE POST lines [p1 × 2]; My orders: ⏳ Waiting, 2 × Beer 33cl, Cancel; \"Sent — a waiter confirms\"",
       sendT.includes("2") && sendT.includes("3 000 FCFA") && JSON.stringify(post?.body) === JSON.stringify({ lines: [{ product_id: "p1", quantity: 2 }] })
       && mine.includes("⏳ Waiting") && mine.includes("2 × Beer 33cl") && mine.includes("Sent — a waiter confirms") && (await page.locator(".cancel").count()) === 1, sendT + " | " + JSON.stringify(post?.body) + " | " + mine.slice(0, 300));
-    check("O3b My orders at 360 px: no side scroll; \"My tab\" + \"Pay at the bar.\"", (await noHScroll(page)) && mine.includes("My tab") && mine.includes("Pay at the bar."), mine.slice(0, 200));
+    const card = (await page.locator(".req").first().innerText()).replace(/\s+/g, " "), box = (await page.locator("#total").innerText()).replace(/\s+/g, " ");
+    check("O3b My orders at 360 px: no side scroll; the waiting card shows its own total 3 000 FCFA; the tab box \"Waiting : 3 000 FCFA · Confirmed : 0 FCFA\" (not \"My tab: 0\") + \"Pay at the bar.\"",
+      (await noHScroll(page)) && card.includes("3 000 FCFA") && box.includes("Waiting : 3 000 FCFA · Confirmed : 0 FCFA") && !box.includes("My tab") && box.includes("Pay at the bar."), card + " | " + box);
     await page.locator(".cancel").click(); await page.waitForTimeout(800);
-    check("O3c Cancel → POST /requests/rq1/cancel; shows ✕ Cancelled", st.calls.some((c) => c.method === "POST" && c.path === "/requests/rq1/cancel") && (await txt(page)).includes("✕ Cancelled"), JSON.stringify(st.calls.map((c) => c.path)));
+    const box2 = (await page.locator("#total").innerText()).replace(/\s+/g, " ");
+    check("O3c Cancel → POST /requests/rq1/cancel; shows ✕ Cancelled; nothing waits → \"My tab : 0 FCFA\"", st.calls.some((c) => c.method === "POST" && c.path === "/requests/rq1/cancel") && (await txt(page)).includes("✕ Cancelled")
+      && box2.includes("My tab : 0 FCFA") && !box2.includes("Waiting"), JSON.stringify(st.calls.map((c) => c.path)) + " | " + box2);
     check("O3 no page errors", !errs.length, errs.join(" | ")); await ctx.close();
   }
   for (const C of ["O4", "O4F"]) if (run(C)) {
@@ -146,7 +168,14 @@ try {
     const fr = C === "O4F", st = fake({ paused: true }), { page, ctx, errs } = await open(st, { t: "t2", lang: fr ? "fr" : "en" });
     await page.locator("#busy").waitFor({ timeout: 15000 });
     const msg = fr ? "Nous sommes très occupés — merci de commander auprès d'un serveur." : "We're busy — please order with a waiter.";
-    check(`${C}a start: the busy banner "${msg}"; Continue disabled`, (await page.locator("#busy").innerText()).trim() === msg && (await page.locator("#go").isDisabled()), await txt(page));
+    check(`${C}a start: the busy banner "${msg}"; no Continue; "${fr ? "Voir le menu" : "See the menu"}"`, (await page.locator("#busy").innerText()).trim() === msg
+      && (await page.locator("#go").count()) === 0 && (await page.locator("#peek").innerText()).trim() === (fr ? "Voir le menu" : "See the menu"), await txt(page));
+    await page.locator("#peek").click(); await page.locator(".it.ro").first().waitFor({ timeout: 15000 });
+    const ro = await txt(page), pv = st.calls.find((c) => c.path.startsWith("/preview"));
+    check(`${C}c See the menu → GET /preview?table_id=t2 → READ-ONLY menu: prices (👑 1 500 FCFA), banner, NO + / − / Send, no claim; 360 px no side scroll`,
+      pv?.method === "GET" && pv.path === "/preview?table_id=t2" && ro.includes("👑 1 500 FCFA") && ro.includes(msg) && (await page.locator(".plus, .minus, #send").count()) === 0
+      && !st.calls.some((c) => c.path === "/visits") && (await noHScroll(page)), JSON.stringify(st.calls.map((c) => c.path)) + " | " + ro.slice(0, 300));
+    await page.locator("#back").click(); await page.locator("#peek").waitFor({ timeout: 15000 });
     // a phone already in (saved token): menu + tab stay, Send off
     st.paused = true;
     await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ token: "tok_" + "y".repeat(40), table: { id: "t2", label: "T2", vip: true } })), "so-tok:" + CODE);
@@ -166,15 +195,15 @@ try {
     const endT = (await page.locator("#end").innerText()).trim();
     await page.locator("#end").click();
     const box = (await page.locator("#endBox").innerText()).replace(/\s+/g, " ");
-    const want = fr ? ["Arrêter de commander depuis ce téléphone ?", "Votre note reste ouverte — payez au comptoir.", "1 commande en attente sera annulée.", "Pour recommander ensuite, demandez à un serveur."]
-      : ["Stop ordering from this phone?", "Your tab stays open — pay at the bar.", "1 waiting order will be cancelled.", "To order more later, ask a waiter."];
-    check(`${C}a "${fr ? "J'ai fini de commander" : "I'm done ordering"}" → the honest confirm (tab stays open, 1 waiting cancelled, ask a waiter; never "free"); nothing sent yet`,
-      endT === (fr ? "J'ai fini de commander" : "I'm done ordering") && want.every((w) => box.includes(w)) && !/free|libre|libér/i.test(box) && !st.calls.some((c) => c.path === "/visit/end"), endT + " | " + box);
+    const want = fr ? ["Terminer la commande ?", "Vos commandes déjà envoyées seront quand même préparées.", "Votre note reste ouverte — payez au comptoir."]
+      : ["Finish ordering?", "Your orders already sent will still be prepared.", "Your tab stays open — pay at the bar."];
+    check(`${C}a "${fr ? "J'ai fini de commander" : "I'm done ordering"}" → "${want[0]}" (sent orders still prepared, tab open; NOTHING about cancelling; never "free"); nothing sent yet`,
+      endT === (fr ? "J'ai fini de commander" : "I'm done ordering") && want.every((w) => box.includes(w)) && !/free|libre|libér|cancel|annul/i.test(box) && !st.calls.some((c) => c.path === "/visit/end"), endT + " | " + box);
     await page.locator("#endYes").click(); await page.locator("#closed").waitFor({ timeout: 15000 });
     const c = await txt(page);
-    check(`${C}b Yes → ONE POST /visit/end → closed screen: ${fr ? "« Merci — cette visite est terminée »" : "\"Thank you — this visit is closed\""} + tab stays open, ask a waiter`,
+    check(`${C}b Yes → ONE POST /visit/end → closed screen: sent orders still prepared, tab open, scan the table's QR again to order more (no cancel words)`,
       st.calls.filter((x) => x.path === "/visit/end").length === 1 && c.includes(fr ? "Merci — cette visite est terminée" : "Thank you — this visit is closed")
-      && c.includes(fr ? "Votre note reste ouverte — payez au comptoir." : "Your tab stays open — pay at the bar.") && c.includes(fr ? "demandez à un serveur" : "ask a waiter")
+      && c.includes(want[1]) && c.includes(want[2]) && c.includes(fr ? "scannez à nouveau le QR de la table" : "scan the table's QR again") && !/cancel|annul/i.test(c)
       && (await page.locator("#why").getAttribute("data-why")) === "guest", c);
     check(`${C} no page errors`, !errs.length, errs.join(" | ")); await ctx.close();
   }
@@ -205,6 +234,24 @@ try {
     check("O8 T1's QR while T1 is taken → \"This table is taken — ask a waiter.\"; no Continue; no claim", (await txt(page)).includes("This table is taken — ask a waiter.")
       && (await page.locator("#go").count()) === 0 && !st.calls.some((c) => c.path === "/visits"), await txt(page));
     check("O8 no page errors", !errs.length, errs.join(" | ")); await ctx.close();
+  }
+  for (const C of ["O9", "O9F"]) if (run(C)) {
+    console.log(`── ${C} rejoin an open tab (${C === "O9F" ? "FR" : "EN"}) ──`);
+    const fr = C === "O9F", tables = [{ id: "t1", label: "T1", vip: false, free: false }, { id: "t2", label: "T2", vip: true, free: true, join: true }, { id: "t3", label: "T3", vip: false, free: true }];
+    const st = fake({ tables }), { page, ctx, errs } = await open(st, { t: "t2", lang: fr ? "fr" : "en" });
+    await page.locator("#join").waitFor({ timeout: 15000 });
+    const j = (await page.locator("#join").innerText()).trim();
+    check(`${C}a T2's QR, T2 joinable → "${fr ? "Vous rejoignez la note ouverte de T2." : "You're joining T2's open tab."}" + Continue`, j === (fr ? "Vous rejoignez la note ouverte de T2." : "You're joining T2's open tab.")
+      && (await page.locator("#go").count()) === 1 && (await noHScroll(page)), j);
+    await page.locator("#go").click(); await page.locator(".it").first().waitFor({ timeout: 15000 });
+    const n = (await page.locator("#note").innerText()).trim();
+    check(`${C}b Continue → claim → joined_tab → "${fr ? "Vous avez rejoint la note ouverte de T2." : "You joined T2's open tab."}"`, n === (fr ? "Vous avez rejoint la note ouverte de T2." : "You joined T2's open tab."), n);
+    const p = await open(fake({ tables }), { lang: fr ? "fr" : "en" });
+    await p.page.locator("#picker").waitFor({ timeout: 15000 });
+    const t2 = (await p.page.locator('.pick[data-id="t2"]').innerText()).replace(/\s+/g, " ");
+    check(`${C}c the shop-wide picker labels T2 "${fr ? "Note ouverte — rejoindre" : "Open tab — join"}" (enabled)`, t2.includes(fr ? "Note ouverte — rejoindre" : "Open tab — join")
+      && !(await p.page.locator('.pick[data-id="t2"]').isDisabled()), t2);
+    check(`${C} no page errors`, !errs.length && !p.errs.length, errs.concat(p.errs).join(" | ")); await p.ctx.close(); await ctx.close();
   }
 } catch (e) { check("harness ran to the end", false, e.stack || e.message); }
 await browser.close(); if (server) server.close();
