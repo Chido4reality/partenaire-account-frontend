@@ -87,9 +87,11 @@ export function productColor(p) {
 // PICTURE — the product's OWN photo from inventory (photo_url, then the older image_url); else an
 // icon: the category's own icon when it has one, else a neutral bottle / glass / plate chosen from
 // the category name. Never a bundled or downloaded brand image.
-export function productPhoto(p) {
-  for (const u of [p?.photo_url, p?.image_url]) if (typeof u === "string" && /^https:\/\//i.test(u.trim())) return u.trim();
-  return null;
+// PRODUCT PHOTOS (Peter 2026-12-02): the THUMBNAIL only (~128 px, ≤ 15 KB), and only when the branch's switch is ON
+// (GET /bar/:id/quick-items → photos). Never the original photo (up to several MB): the till must never wait on it.
+export function productPhoto(p, on) {
+  const u = on ? p?.photo_thumb_url : null;
+  return typeof u === "string" && /^https:\/\//i.test(u.trim()) ? u.trim() : null;
 }
 const GLASS = /(whisk|vodka|gin|rhum|rum|liqu|spirit|vin\b|wine|cocktail|shot|alcool)/i;
 const PLATE = /(food|plat|grill|poulet|chicken|poisson|fish|brochette|snack|cuisine|repas|meal|plantain|frite|chips|soya)/i;

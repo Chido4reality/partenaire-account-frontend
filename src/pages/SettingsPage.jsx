@@ -499,6 +499,15 @@ export default function SettingsPage() {
     },
   });
   const saveLocWorkflow = (loc, delta) => locWorkflowMutation.mutate({ loc, delta });
+  // PRODUCT PHOTOS (BE migration 20261208a): the per-shop switch; a server without the migration answers 409 photos_not_ready
+  const photosMutation = useMutation({
+    mutationFn: ({ loc, on }) => api.patch(`/locations/${loc.id}/product-photos`, { show_product_photos: on }),
+    onSuccess: () => { toast.success(lang === "en" ? "✓ Saved" : "✓ Enregistré"); qc.invalidateQueries(["locations"]); qc.invalidateQueries({ queryKey: ["bar-quick-items"] }); },
+    onError: (err) => {
+      const d = err.response?.data || {};
+      toast.error((lang === "en" ? d.message_en : d.message_fr) || d.message || "Error");
+    },
+  });
   const salesModeMutation = useMutation({
     mutationFn: ({ loc, mode, confirm }) =>
       api.patch(`/locations/${loc.id}/sales-mode`, { sales_mode: mode, ...(confirm ? { confirm: true } : {}) }),
@@ -878,6 +887,14 @@ export default function SettingsPage() {
                       <button className="btn btn-secondary btn-sm" onClick={() => setLocation(loc)}>
                         {lang === "en" ? "Set active" : "Activer"}
                       </button>
+                    )}
+                    {(isOwner || user?.role === "manager") && !isBuffer && loc.type !== "warehouse" && (
+                      // PRODUCT PHOTOS (Peter 2026-12-02): per shop, default OFF; ON → thumbnails on the guest menu + Bar Mode
+                      <label data-photos-switch={loc.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        <input type="checkbox" checked={loc.show_product_photos === true} disabled={photosMutation.isPending}
+                          onChange={e => photosMutation.mutate({ loc, on: e.target.checked })} />
+                        {lang === "en" ? "Show product photos" : "Afficher les photos"}
+                      </label>
                     )}
                     {isOwner && !isBuffer && (
                       <button className="btn btn-secondary btn-sm" onClick={() => openEdit(loc)}>
