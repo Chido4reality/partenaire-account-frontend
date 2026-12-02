@@ -1613,7 +1613,7 @@ try {
     const T = (en, f) => (fr ? f : en);
     const PINS = { [BON]: { ids: ["bon5", "bon3"], only: false } };
     const base = { viewport: { width: W, height: 800 }, phone: true, lang: LG, noWait: true };
-    const order = (page) => page.evaluate(() => [...document.querySelectorAll(".bar-grid .bar-box")].map((b) => (b.dataset.pinned ? "📌" : "") + b.dataset.product));
+    const order = (page) => page.evaluate(() => [...document.querySelectorAll(".bar-grid .bar-box")].map((b) => { const pin = b.querySelector(".bar-box-pin"); return (pin && pin.getBoundingClientRect().width > 0 && b.dataset.pinned === "1" ? "📌" : "") + b.dataset.product; }));
     const sub = (page) => page.locator(".bar-quick-sub").innerText().then((t) => t.trim());
     const more = (page, id) => page.locator(".bar-box-cell", { has: page.locator(`[data-product="${id}"]`) }).locator(".bar-box-more").first();
     const inView = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; }).catch(() => false);
