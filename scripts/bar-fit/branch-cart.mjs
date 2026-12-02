@@ -156,9 +156,10 @@ function answer(path, q, st = {}) {
     tables: st.tableTab ? TABLES.map((t) => t.id === "t1" ? { ...t, tab: { id: "tt1", status: "open", location_id: BON, opened_at: new Date().toISOString(),
       figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) } : t) : TABLES.map((t) => (st.vip && st.vip.has(t.id) ? { ...t, is_vip: true } : t)),
     named_tabs: (st.named && st.named[path.split("/")[2]]) || [] });
-  const qi = path.match(/^\/bar\/([^/]+)\/quick-items$/); if (qi) return ok({ ids: (PRODUCTS[qi[1]] || []).map((p) => p.id) });
+  const qi = path.match(/^\/bar\/([^/]+)\/quick-items$/); if (qi) return ok({ ids: (PRODUCTS[qi[1]] || []).map((p) => p.id), ...(st.photos ? { photos: st.photos === "on" } : {}) });
   if (path === "/products") return ok((PRODUCTS[q.get("location_id")] || []).map((p) => (st.vipPrice && st.vipPrice[p.id] ? { ...p, bar_vip_price: st.vipPrice[p.id] } : p))
-    .map((p) => (st.longNames && st.longNames[p.id] ? { ...p, name: st.longNames[p.id] } : p)));   // P36: Peter's long names
+    .map((p) => (st.longNames && st.longNames[p.id] ? { ...p, name: st.longNames[p.id] } : p))   // P36: Peter's long names
+    .map((p) => (st.photos ? { ...p, photo_thumb_url: `https://photos.test/t-${p.id}.webp`, photo_url: `https://photos.test/o-${p.id}.jpg` } : p)));   // P40 PRODUCT PHOTOS
   if (st.vipMissing && /^\/bar\/[^/]+\/vip-missing$/.test(path)) { (st.vipMissingReads = (st.vipMissingReads || 0) + 1); return ok(st.vipMissing); }
   if (path === "/products/multipart-availability") return ok({});
   if (path === "/held-carts") return ok([]);
@@ -217,7 +218,7 @@ async function session(label, opts = {}) {
     vipPrice: opts.vipPrice || null, billLines: opts.billLines || null, vipMissing: opts.vipMissing || null,
     // P23 (JOB 3 PHASE 4a): self-order settings, guest requests, a guest phone on a table
     so: opts.so ? (opts.so === "not_ready" ? "not_ready" : { ...opts.so }) : null, soPause: opts.soPause ? { ...opts.soPause } : null, requests: opts.requests ? JSON.parse(JSON.stringify(opts.requests)) : null,
-    guest: opts.guest ? JSON.parse(JSON.stringify(opts.guest)) : null };
+    guest: opts.guest ? JSON.parse(JSON.stringify(opts.guest)) : null, photos: opts.photos || null, photoReqs: [], photoHeld: [] };
   await ctx.route((u) => u.hostname !== APP_HOST && !u.pathname.startsWith("/api/"), (route) => route.abort());
   await ctx.route((u) => u.pathname.startsWith("/api/"), async (route) => { try {
     const req = route.request(); const u = new URL(req.url()); const p = u.pathname.replace(/^\/api/, ""); if (process.env.BAR_CART_DEBUG && req.method() !== "GET") console.log("  REQ", req.method(), p, JSON.stringify(req.postDataJSON() || {}).slice(0, 160));
@@ -274,6 +275,8 @@ async function session(label, opts = {}) {
     else a = ok({});
     try { await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(a) }); } catch { /* page moved on */ }
   } catch (e) { console.log("  MOCK ERROR", route.request().method(), route.request().url(), e.message); throw e; } });
+  // P40 PRODUCT PHOTOS: the photo host — every request recorded; held (never answered) until the case releases it
+  if (opts.photos) await ctx.route((u) => u.hostname === "photos.test", (route) => { st.photoReqs.push(route.request().url()); st.photoHeld.push(route); });
   const page = await ctx.newPage(); lastPage = page;
   const errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(`${BASE}${opts.path || "/bar"}`, { waitUntil: "domcontentloaded" });
@@ -1825,6 +1828,35 @@ try {
     await c.page.locator("#back-to-pad").waitFor({ timeout: 15000 }).catch(() => {});
     check("P34c a pad device on the login page → \"← Back to the table pad\" → /order/pad", (await c.page.locator("#back-to-pad").getAttribute("href").catch(() => null)) === "/order/pad", "");
     check("P34 no page errors", !a.errs.length && !b.errs.length && !c.errs.length, a.errs.concat(b.errs, c.errs).join(" | ")); await b.ctx.close(); await c.ctx.close();
+  }
+  // ── P40 PRODUCT PHOTOS (Peter 2026-12-02): Bar Mode taps never wait on images; thumbnail only; switch OFF = no request
+  const WEBP = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=", "base64");
+  for (const [id, lang, mode] of [["P40", "en", "on"], ["P40F", "fr", "on"], ["P40O", "en", "off"]]) if (want(id)) {
+    const a = await session(`${id} Bar Mode, photos ${mode.toUpperCase()}, ${lang.toUpperCase()} 360 px, every image HELD`, { photos: mode, lang, viewport: { width: 360, height: 740 }, phone: true });
+    await settle(a.page, BON);
+    await a.page.waitForTimeout(600);
+    const boxes = () => a.page.evaluate(() => [...document.querySelectorAll(".bar-box")].slice(0, 6).map((b) => { const r = b.getBoundingClientRect(); const p = b.querySelector(".bar-box-pic"); const q = p && p.getBoundingClientRect();
+      return { top: Math.round(r.top), h: Math.round(r.height), pic: p ? p.tagName : null, pw: q && Math.round(q.width), ph: q && Math.round(q.height) }; }));
+    const b0 = await boxes();
+    const t0 = Date.now(); await tap(a.page, ["Bon Castel", "Bon Guinness", "Bon Coca"]); const tapMs = Date.now() - t0;
+    const cart = await cartNames(a.page);
+    const reqs = a.st.photoReqs.slice();
+    const head = (await a.page.locator(".bar-quick-title").innerText().catch(() => "")).trim();
+    if (mode === "on") {
+      check(`${id}a 3 taps land in the cart (${tapMs} ms) while NO image has been answered`, same(cart, ["Bon Castel", "Bon Guinness", "Bon Coca"]) && a.st.photoHeld.length > 0 && tapMs < 3000,
+        JSON.stringify({ cart, held: a.st.photoHeld.length, tapMs }));
+      check(`${id}b only THUMBNAILS are asked for (${reqs.length}), never the original photo`, reqs.length > 0 && reqs.every((u) => /\/t-[^/]+\.webp$/.test(u)), JSON.stringify(reqs.slice(0, 4)));
+      for (const r of a.st.photoHeld.splice(0)) await r.fulfill({ status: 200, contentType: "image/webp", headers: { "cache-control": "public, max-age=31536000" }, body: WEBP }).catch(() => {});
+      await a.page.waitForTimeout(800);
+      const b1 = await boxes();
+      check(`${id}c when the images arrive no box moves or changes size; title "${lang === "en" ? "Quick sell" : "Vente rapide"}"`, JSON.stringify(b0.map((x) => [x.top, x.h, x.pw, x.ph])) === JSON.stringify(b1.map((x) => [x.top, x.h, x.pw, x.ph]))
+        && b1.every((x) => x.pic === "IMG") && head === (lang === "en" ? "Quick sell" : "Vente rapide"), JSON.stringify({ b0, b1, head }));
+    } else {
+      check(`${id}a switch OFF: ZERO image requests, the neutral icons shown, 3 taps in the cart`, reqs.length === 0 && b0.every((x) => x.pic && x.pic !== "IMG") && same(cart, ["Bon Castel", "Bon Guinness", "Bon Coca"]),
+        JSON.stringify({ reqs, b0, cart }));
+    }
+    check(`${id} no horizontal scroll, no page errors`, (await a.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)) && !a.errs.length, a.errs.join(" | "));
+    await a.ctx.close();
   }
 } catch (e) {
   fails++; console.log(`  FAIL  probe stopped: ${e.message.split("\n")[0]}`);
