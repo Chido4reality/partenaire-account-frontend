@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "../../utils/api";
 import { PAD_STORAGE_KEY } from "../../utils/authReset";
 import { signOut } from "../../utils/appLock";
+import { SHOP_TZ } from "../../utils/shopTime";   // "last used" in shop time (phase1-display check 7)
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
 const errText = (lang, e) => { const d = e?.response?.data; return (d && ((lang === "en" ? d.message_en : d.message_fr) || d.message)) || L(lang, "No connection — try again.", "Pas de connexion — réessayez."); };
@@ -98,7 +99,7 @@ export function PadsPanel({ lang, barId, tables }) {
       {!notReady && pads.map((p) => (
         <div key={p.id} className="bar-pad-row" data-pad={p.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <span style={{ flex: "1 1 180px" }}><b>{p.table?.label || "?"}</b>{here && here.id === p.id ? ` · ${L(lang, "this device", "cet appareil")}` : ""}
-            <span style={{ fontSize: 12, opacity: 0.7 }}> · {L(lang, "made by", "créée par")} {p.created_by_name || "?"}{p.last_seen_at ? ` · ${L(lang, "last used", "utilisée")} ${new Date(p.last_seen_at).toLocaleString(lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
+            <span style={{ fontSize: 12, opacity: 0.7 }}> · {L(lang, "made by", "créée par")} {p.created_by_name || "?"}{p.last_seen_at ? ` · ${L(lang, "last used", "utilisée")} ${new Date(p.last_seen_at).toLocaleString(lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: SHOP_TZ })}` : ""}</span></span>
           <button type="button" className="bar-pad-stop" style={btn} disabled={busy} onClick={() => revoke(p)}>{L(lang, "Stop", "Arrêter")}</button>
         </div>
       ))}

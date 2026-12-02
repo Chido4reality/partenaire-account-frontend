@@ -40,6 +40,13 @@ export const MENU_EDITS = [
   ["src/components/common/Layout.jsx", `import BarModeButton from "./BarModeButton";                                             // BAR MODE BUTTON (above Warehouse Mode)\n`, null],
   ["src/components/common/Layout.jsx", `        {/* BAR MODE BUTTON: above Warehouse Mode; renders NOTHING unless /bar/mine lists a bar. */}
         <BarModeButton compact={collapsed} wrapStyle={{ padding: collapsed ? "8px 6px 0" : "8px 12px 0" }} />\n`, null],
+  // PHONE FIX LIST #5 (Peter 2026-12-02, iPhone): the phone shell's height moves to the class .mp-shell-h (index.css:
+  // 100dvh, and 100svh on iOS only, so Safari's bottom bar no longer covers the app's bottom menu). The height is the
+  // only thing that moves: with these three edits undone, Layout is the base again.
+  ["src/components/common/Layout.jsx", `      <div className="mp-shell-h" style={{ position: "relative", overflow: "hidden" }}>`, null,
+    `      <div style={{ position: "relative", height: "100dvh", overflow: "hidden" }}>`],
+  ["src/components/common/Layout.jsx", `          className="mp-shell-h"\n`, null],
+  ["src/components/common/Layout.jsx", `            // height: .mp-shell-h (index.css) — 100dvh, 100svh on iOS (Safari's bottom bar)`, null, `            height: "100dvh",`],
   ["src/components/layout/NavDrawer.jsx", `import BarModeButton from "../common/BarModeButton"; // BAR MODE BUTTON (above Warehouse Mode)\n`, null],
   ["src/components/layout/NavDrawer.jsx", `              {/* BAR MODE BUTTON: above Warehouse Mode; renders NOTHING unless /bar/mine lists a bar. */}
               <BarModeButton onNavigate={onClose} wrapStyle={{ marginTop: 12 }} />\n`, null],

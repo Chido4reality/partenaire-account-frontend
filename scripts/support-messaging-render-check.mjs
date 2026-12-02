@@ -109,6 +109,8 @@ const STUBS = {
   "../utils/api": "export default {}; export const appClient = () => 'web/desktop';",
   "../store": "export const useLangStore = () => ({ lang: 'fr', t: (k) => k }); export const useAuthStore = () => ({ login() {} });",
   "../utils/setLanguage": "export const setLanguageLocalPending = () => {};",
+  // Bar 4c: LoginPage asks whether this device is a table pad (it never is here)
+  "../utils/authReset": "export const isPadDevice = () => false;",
 };
 await build({
   stdin: { contents: `export { MessageThread } from "./pages/MessagesPage.jsx"; export { loginFailure, LoginFailure } from "./pages/LoginPage.jsx";`, resolveDir: resolve(ROOT, "src"), loader: "jsx" },
