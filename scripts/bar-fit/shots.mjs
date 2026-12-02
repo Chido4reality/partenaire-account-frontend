@@ -102,7 +102,7 @@ const MEASURE = ({ panelSel, buttons }) => {
       return x.right > pr.right + 1 || x.left < pr.left - 1; }).slice(0, 5).map((e) => `${e.tagName}.${e.className || ""}:${(e.textContent || "").trim().slice(0, 30)}`);
   }
   out.buttons = buttons.map((re) => {
-    const b = [...document.querySelectorAll("button")].find((e) => new RegExp(re).test(e.textContent) && r(e).width > 0);
+    const b = [...document.querySelectorAll("button")].find((e) => new RegExp(re).test((e.innerText || "").trim()) && r(e).width > 0);
     if (!b) return { re, found: false };
     const x = r(b), cx = x.left + x.width / 2, cy = x.top + x.height / 2, top = document.elementFromPoint(cx, cy);
     return { re, found: true, inView: x.left >= 0 && x.top >= 0 && x.right <= W + 0.5 && x.bottom <= H + 0.5, onTop: !!top && (top === b || b.contains(top)), rect: [x.left, x.top, x.right, x.bottom].map(Math.round) };
