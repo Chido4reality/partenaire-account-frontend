@@ -3,7 +3,7 @@
 // the automatic ranking (today → 30 days → stock) fills the rest, unless the branch's "Only my list" is on. A cashier
 // sees the pinned order (📌) and has no pin control.
 //   useQuickItems  — the grid's order: GET /bar/:id/quick-items → { ids, pinned, pins_only, basis } (ONE shape, ONE key)
-//   quickSubtitle  — the grid's subtitle: "Today's" only when every automatic box on screen really sold today
+//   quickSubtitle  — the grid's subtitle from the server's basis word: "Today's" only when the top automatic box sold today
 //   useQuickPins   — the owner / manager list: GET + PUT /bar/:id/quick-pins (the WHOLE ordered list each save)
 //   QuickPinsSetup — Set up: the list (↑ ↓ ✕), "+ Add" (search), the "Only my list" switch
 //   PinButton      — the ⋯ card's "📌 Pin to Quick sell" / "Unpin"
