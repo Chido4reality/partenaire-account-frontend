@@ -1836,8 +1836,9 @@ try {
     // phone width: the cart is a bottom sheet (no .bar-cart) — wait on the grid; read the cart from the app's own saved draft
     await a.page.waitForFunction(() => document.querySelectorAll(".bar-grid .bar-box").length >= 6, null, { timeout: 60000 });
     await a.page.waitForTimeout(900);
-    const cartNames = (page) => page.evaluate((B) => { try { const d = JSON.parse(localStorage.getItem("mp-pos-draft-cart")).state.drafts[`u1::${B}`];
-      return (d && d.items || []).map((i) => i.name).sort(); } catch { return null; } }, BON);
+    const cartNames = (page) => page.evaluate((B) => { try { const d = JSON.parse(localStorage.getItem("mp-pos-draft-cart")).state.drafts[`u1::${B}::bar`];   // the bar's own cart key
+      return (d && d.items || []).map((i) => i.name).sort(); } catch { return null; } }, BON)
+      .then((r) => (r && r.length ? r : a.page.evaluate(() => String(localStorage.getItem("mp-pos-draft-cart")).slice(0, 600))));
     const boxes = () => a.page.evaluate(() => [...document.querySelectorAll(".bar-box")].slice(0, 6).map((b) => { const r = b.getBoundingClientRect(); const p = b.querySelector(".bar-box-pic"); const q = p && p.getBoundingClientRect();
       return { top: Math.round(r.top), h: Math.round(r.height), pic: p ? p.tagName : null, pw: q && Math.round(q.width), ph: q && Math.round(q.height) }; }));
     const b0 = await boxes();
