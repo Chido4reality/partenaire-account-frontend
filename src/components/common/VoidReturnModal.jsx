@@ -27,6 +27,14 @@ import { SHOP_TZ } from "../../utils/shopTime";
 // bubbles the response back up so the parent page can open a
 // PaymentEventReceipt. mode is 'void' / 'refund' / 'exchange';
 // data is the backend's enriched response payload.
+// F2: a v4 uuid for the refund's local_id (pa_returns.local_id)
+function newRefundId() {
+  if (globalThis.crypto && globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
+  const b = new Uint8Array(16); globalThis.crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess }) {
   const qc = useQueryClient();
   const fmt = useCurrency();
@@ -278,6 +286,9 @@ export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess 
   const canUndo = undoIsPro && canProcess && !voidOptionDisabled
     && ["owner", "manager", "cashier"].includes(effectiveRole) && undoWindowOk;
   const undoRef = useRef(false);
+  // F2 (2026-12-02): ONE local_id per refund / exchange in this modal. If the server recorded it but its answer was lost,
+  // the silent retry (and any second tap) carries the SAME id → the server answers the recorded refund, never a second one.
+  const refundIdRef = useRef(null);
   const handleUndoClick = () => {
     if (!canProcess) { toast.error(blockMsg); return; }
     if (!voidReasonValid) {
@@ -408,7 +419,8 @@ export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess 
           refund_method: refundMethod,
           return_window_override: pastWindow,
           override_reason: overrideReason || null,
-          notes: reason || null
+          notes: reason || null,
+          local_id: refundIdRef.current || (refundIdRef.current = newRefundId()),
         };
         const headers = {};
         // MP-CASHIER-REFUNDS: owner AND cashier process refunds/exchanges
@@ -442,7 +454,18 @@ export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess 
           }
         }
         // Both legacy paths delegate to one server handler.
-        const postReturn = (h) => api.post(`/returns/${mode === "exchange" ? "exchange" : "return"}/${sale.id}`, body, { headers: h });
+        // F2: no answer / a server error → the refund may be RECORDED already; the same body (same local_id) again, up to
+        // 2 more times, quietly — the server answers the recorded refund. A refusal (4xx) is final and shown as before.
+        const postReturn = async (h) => {
+          for (let i = 0; ; i++) {
+            try { return await api.post(`/returns/${mode === "exchange" ? "exchange" : "return"}/${sale.id}`, body, { headers: h }); }
+            catch (e) {
+              const st = e?.response?.status;
+              if (i >= 2 || (st && st < 500)) throw e;
+              await new Promise((r) => setTimeout(r, i === 0 ? 1200 : 2500));
+            }
+          }
+        };
         try {
           res = await postReturn(headers);
         } catch (err) {
