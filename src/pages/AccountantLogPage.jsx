@@ -960,6 +960,7 @@ const ACTION_TEXT = {
   transfer_items_edited:            { en: "Changed a transfer",          fr: "Transfert modifié" },
   bar_item_finished:                { en: "Marked a product finished today", fr: "Produit signalé fini aujourd'hui" },
   bar_item_restored:                { en: "Put a product back on the menu",  fr: "Produit remis au menu" },
+  bar_quick_pins_set:               { en: "Changed the Quick sell list (bar)", fr: "Liste vente rapide (bar) modifiée" },
   product_bar_vip_price_edited:     { en: "Changed a VIP price (bar)",       fr: "Prix VIP (bar) modifié" },
   late_money_filed:                 { en: "Late money filed",            fr: "Argent arrivé en retard",       money: true },
   virtual_store_created:            { en: "Created a virtual store",     fr: "Magasin virtuel créé" },        // WAREHOUSE MODE
@@ -1134,6 +1135,14 @@ function actionText(a, en, nd, money) {
     case "bar_item_restored":
       return en ? `put ${d.product_name || "a product"} back on the menu${d.location_name ? ` at ${d.location_name}` : ""}`
         : `a remis ${d.product_name || "un produit"} au menu${d.location_name ? ` à ${d.location_name}` : ""}`;
+    // QUICK SELL PINS (2026-12-02): "changed the Quick sell list at Bonaberri: Castel, Coca → Coca, Castel · only this list"
+    case "bar_quick_pins_set": {
+      const list = (x) => (Array.isArray(x) && x.length ? x.join(", ") : (en ? "nothing pinned" : "rien d'épinglé"));
+      const at = d.location_name ? (en ? ` at ${d.location_name}` : ` à ${d.location_name}`) : "";
+      const only = d.pins_only === d.pins_only_before ? "" : d.pins_only ? (en ? " · only this list" : " · seulement cette carte") : (en ? " · best sellers after it" : " · meilleures ventes après");
+      return en ? `changed the Quick sell list${at}: ${list(d.before)} → ${list(d.after)}${only}`
+        : `a modifié la liste vente rapide${at} : ${list(d.before)} → ${list(d.after)}${only}`;
+    }
     // VIP PRICES (JOB 3 PHASE 3): "changed the VIP price (bar) of Castel: none → 1 500 F"
     case "product_bar_vip_price_edited": {
       const v = (x) => (x == null || x === "" ? (en ? "none" : "aucun") : m(x));
