@@ -15,6 +15,7 @@ import { isPendingApproval, keepWorkingToast } from "../../utils/approval";
 import { useNetworkStatus } from "../../utils/useNetworkStatus";
 import RestrictedAction from "./RestrictedAction";
 import { SHOP_TZ } from "../../utils/shopTime";
+import { newRefundId, postWithRetry } from "../../utils/refundPost"; // F2
 
 /**
  * VoidReturnModal — handles void, refund, exchange
@@ -27,14 +28,6 @@ import { SHOP_TZ } from "../../utils/shopTime";
 // bubbles the response back up so the parent page can open a
 // PaymentEventReceipt. mode is 'void' / 'refund' / 'exchange';
 // data is the backend's enriched response payload.
-// F2: a v4 uuid for the refund's local_id (pa_returns.local_id)
-function newRefundId() {
-  if (globalThis.crypto && globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
-  const b = new Uint8Array(16); globalThis.crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
-  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
 export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess }) {
   const qc = useQueryClient();
   const fmt = useCurrency();
@@ -456,16 +449,7 @@ export default function VoidReturnModal({ sale, onClose, lang = "fr", onSuccess 
         // Both legacy paths delegate to one server handler.
         // F2: no answer / a server error → the refund may be RECORDED already; the same body (same local_id) again, up to
         // 2 more times, quietly — the server answers the recorded refund. A refusal (4xx) is final and shown as before.
-        const postReturn = async (h) => {
-          for (let i = 0; ; i++) {
-            try { return await api.post(`/returns/${mode === "exchange" ? "exchange" : "return"}/${sale.id}`, body, { headers: h }); }
-            catch (e) {
-              const st = e?.response?.status;
-              if (i >= 2 || (st && st < 500)) throw e;
-              await new Promise((r) => setTimeout(r, i === 0 ? 1200 : 2500));
-            }
-          }
-        };
+        const postReturn = (h) => postWithRetry(() => api.post(`/returns/${mode === "exchange" ? "exchange" : "return"}/${sale.id}`, body, { headers: h }));
         try {
           res = await postReturn(headers);
         } catch (err) {
