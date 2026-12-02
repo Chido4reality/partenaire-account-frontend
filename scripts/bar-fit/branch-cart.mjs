@@ -1833,8 +1833,11 @@ try {
   const WEBP = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=", "base64");
   for (const [id, lang, mode] of [["P40", "en", "on"], ["P40F", "fr", "on"], ["P40O", "en", "off"]]) if (want(id)) {
     const a = await session(`${id} Bar Mode, photos ${mode.toUpperCase()}, ${lang.toUpperCase()} 360 px, every image HELD`, { photos: mode, lang, viewport: { width: 360, height: 740 }, phone: true });
-    await settle(a.page, BON);
-    await a.page.waitForTimeout(600);
+    // phone width: the cart is a bottom sheet (no .bar-cart) — wait on the grid; read the cart from the app's own saved draft
+    await a.page.waitForFunction(() => document.querySelectorAll(".bar-grid .bar-box").length >= 6, null, { timeout: 60000 });
+    await a.page.waitForTimeout(900);
+    const cartNames = (page) => page.evaluate((B) => { try { const d = JSON.parse(localStorage.getItem("mp-pos-draft-cart")).state.drafts[`u1::${B}`];
+      return (d && d.items || []).map((i) => i.name).sort(); } catch { return null; } }, BON);
     const boxes = () => a.page.evaluate(() => [...document.querySelectorAll(".bar-box")].slice(0, 6).map((b) => { const r = b.getBoundingClientRect(); const p = b.querySelector(".bar-box-pic"); const q = p && p.getBoundingClientRect();
       return { top: Math.round(r.top), h: Math.round(r.height), pic: p ? p.tagName : null, pw: q && Math.round(q.width), ph: q && Math.round(q.height) }; }));
     const b0 = await boxes();

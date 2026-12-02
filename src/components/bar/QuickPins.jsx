@@ -29,6 +29,7 @@ export const normQuick = (d) => ({
   pinned: Array.isArray(d && d.pinned) ? d.pinned : [],
   pins_only: !!(d && d.pins_only === true),
   basis: d && "basis" in d ? d.basis : undefined,
+  photos: !!(d && d.photos === true),   // PRODUCT PHOTOS: the branch's « Afficher les photos » switch (absent = OFF)
 });
 export function useQuickItems(barId) {
   return useQuery({
