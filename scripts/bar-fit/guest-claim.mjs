@@ -1,7 +1,9 @@
 // F1 (Peter 2026-12-02) — the guest page's claim when the server SAVED the visit but its answer was lost. A local fake
 // guest API that keeps the visit it saved (like the real server: the same client_token on the same table → the same
 // visit again; anything else on a taken table → 409 table_taken). The real public/order.html, headless Chrome, 360 px.
-// Nothing reaches staging. One case per call: CLAIM_ONLY=<case>. Teeth: CLAIM_MUTATE=newkey|noretry|keepkey.
+// Nothing reaches staging. One case per call: CLAIM_ONLY=<case>. Teeth (each verified RED): newkey → C4, noretry → C1
+// and C4, keepkey → C3. NOT a tooth: noretry on C2 still passes — Chrome itself re-sends a POST whose kept-alive socket
+// was reset, so C2 proves the outcome on a dropped connection, not the page's own retry (C1 / C4 prove that).
 //   C1 (FR) save, then 500 → retried with the SAME client_token → menu; 2 POSTs; token 43 chars base64url; the page then
 //      uses that token (GET /visit header); the stored claim key is cleared; no error text
 //   C2 (EN) save, then the connection DROPS (no answer) → same as C1
