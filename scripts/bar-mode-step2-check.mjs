@@ -120,7 +120,11 @@ const STUBS = {
   "utils/api": `export default { get: async () => ({ data: {} }), post: async () => ({ data: {} }), patch: async () => ({ data: {} }) };`,
   "store": `export const useLangStore = () => ({ lang: globalThis.__bar.lang });
     export const useAuthStore = (sel) => sel({ user: { role: globalThis.__bar.role, id: "u1" } });
-    export const useSettingsStore = () => ({ selectedLocation: { id: "b1" }, setLocation() {} });`,
+    export const useSettingsStore = () => ({ selectedLocation: { id: "b1" }, setLocation() {} });
+`,
+  // 4c (table pads): Pads.jsx takes the pad key name and the logout — stubbed, so the render never pulls the real session code
+  "utils/authReset": `export const PAD_STORAGE_KEY = "stenamo-pad-v1";`,
+  "utils/appLock": `export const signOut = async () => {};`,
   "utils/useNetworkStatus": `export const useNetworkStatus = () => ({ isOnline: globalThis.__bar.online });`,
   // BAR LAYOUT: Home embeds the POS — its own proof is scripts/bar-layout-check.mjs
   "POSPage": `export default function POSPage() { return "POS-EMBED"; }`,
