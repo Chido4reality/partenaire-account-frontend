@@ -318,11 +318,35 @@ a{color:var(--mut)}
   }
 
   // ── actions ──
+  // F1 (2026-12-02): THIS phone mints the visit token (256 bits, the server's own format) and keeps it for this table
+  // until the claim has a final answer, so a claim whose answer is lost (bad data) is RETRIED with the same token and
+  // the server hands back the visit it already made — never "table taken" by this phone's own visit. Kept in
+  // sessionStorage too, so a reload in the middle still retries with it. No crypto → the server mints one (as before).
+  var CK = "stenamo-claim-v1";
+  function mintKey() {
+    try { var a = new Uint8Array(32); (window.crypto || window.msCrypto).getRandomValues(a); var x = ""; for (var i = 0; i < a.length; i++) x += String.fromCharCode(a[i]);
+      return btoa(x).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); } catch (e) { return null; }
+  }
+  function claimKey(id) {
+    var c = null; try { c = JSON.parse(sessionStorage.getItem(CK) || "null"); } catch (e) {}
+    if (!c || c.t !== id || !c.k) { c = { t: id, k: mintKey() }; try { sessionStorage.setItem(CK, JSON.stringify(c)); } catch (e) {} }
+    return c.k;
+  }
+  function claimDone() { try { sessionStorage.removeItem(CK); } catch (e) {} }
+  function claimCall(body, tries) {
+    return call("POST", "/visits", body).then(function (r) {
+      // no answer / a server error: the claim may be SAVED already — the same token again finds it (up to 2 more tries)
+      if ((r.status === 0 || r.status >= 500) && tries > 0 && body.client_token) return new Promise(function (ok) { setTimeout(ok, tries === 2 ? 1200 : 2500); }).then(function () { return claimCall(body, tries - 1); });
+      return r;
+    });
+  }
   function claim(id) {
     S.busy = true; S.note = null;
     var body = { table_id: id }; if (T) body.link_table_id = T;
-    return call("POST", "/visits", body).then(function (r) {
+    var k = claimKey(id); if (k) body.client_token = k;
+    return claimCall(body, 2).then(function (r) {
       S.busy = false;
+      if (r.status !== 0 && r.status < 500) claimDone();   // a final answer (made, or refused): the next claim gets a new token
       if (r.status === 201) {
         var d = r.body.data;
         S.token = d.token; S.table = d.table; setTiming(d); saveTok(); S.view = "menu"; S.preview = null;
