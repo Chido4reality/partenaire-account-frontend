@@ -1,6 +1,6 @@
 // BAR LAYOUT (Peter 2026-11-18) — the left side of /bar: "Quick sell · Today's best sellers", an
 // "All items" button, and a grid of large coloured product boxes (mockup docs/bar-mockup.png.png).
-// Order: GET /bar/:id/quick-items (ids only), held still while the current cart / draft has items
+// Order: GET /bar/:id/quick-items (ids only — QuickPins.jsx useQuickItems: pins first, then the ranking), held still while the current cart / draft has items
 // (utils/barLayout.js stableOrder). Product details (name, price, photo, category) come from the
 // caller's product list. Each tap = 1 unit, through the caller's onTap (POS addToCart at Home, the
 // table's draft on a table). No money logic here.
@@ -8,9 +8,8 @@
 // FINISHED TODAY (JOB 3 PHASE 2): `kit` = the bar screen's ONE finished kit (components/bar/Finished.jsx): a finished
 // product is grey with "Finished today" instead of its price; long-press / ⋯ marks it; a grey box tapped opens its card.
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import api from "../../utils/api";
 import { finishedWord } from "./Finished";
+import { useQuickItems, quickSubtitle } from "./QuickPins";
 import { stableOrder, gridProducts, productColor, productPhoto, productIconKind, categoryIcon } from "../../utils/barLayout";
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
@@ -35,13 +34,11 @@ function ProductPicture({ p }) {
 }
 
 export default function QuickGrid({ lang, barId, products, busy, onTap, priceText, allOpen, onAll, max = 12, kit = null }) {
-  const q = useQuery({
-    queryKey: ["bar-quick-items", barId], enabled: !!barId, staleTime: 60000,
-    queryFn: () => api.get(`/bar/${barId}/quick-items`).then((r) => r.data?.data?.ids || []),
-  });
+  const q = useQuickItems(barId);
   const orderRef = useRef(null);
   // before the ranking answers, the product list's own order; then the ranking, held still while busy
-  const fresh = q.data && q.data.length ? q.data : (products || []).map((p) => p.id);
+  const fresh = q.data && q.data.ids.length ? q.data.ids : (products || []).map((p) => p.id);
+  const pinned = new Set((q.data && q.data.pinned) || []);   // QUICK SELL PINS: 📌 on the boxes an owner / manager pinned
   const order = stableOrder(orderRef.current, fresh, busy);
   orderRef.current = order;
   const items = gridProducts(order, products, max);
@@ -52,7 +49,7 @@ export default function QuickGrid({ lang, barId, products, busy, onTap, priceTex
       <div className="bar-quick-head">
         <div>
           <h2 className="bar-quick-title">{L(lang, "Quick sell", "Vente rapide")}</h2>
-          <div className="bar-quick-sub">{L(lang, "Today's best sellers", "Meilleures ventes du jour")}</div>
+          <div className="bar-quick-sub">{quickSubtitle(lang, q.data)}</div>{/* "Today's" only when it IS today's (Peter 2026-12-02) */}
         </div>
         <button type="button" className="bar-outline-btn" onClick={onAll} aria-pressed={!!allOpen}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -70,12 +67,12 @@ export default function QuickGrid({ lang, barId, products, busy, onTap, priceTex
             return (
               <div className="bar-box-cell" key={p.id}>
                 <button type="button" className={`bar-box${done ? " is-finished" : ""}`} style={{ "--box": productColor(p) }} onClick={() => tapBox(p)}
-                  data-product={p.id} data-finished={done ? (kit.isManual(p.id) ? "manual" : "stock") : undefined}
+                  data-product={p.id} data-finished={done ? (kit.isManual(p.id) ? "manual" : "stock") : undefined} data-pinned={pinned.has(p.id) ? "1" : undefined}
                   {...(kit ? kit.press(p, onTap) : {})}
-                  aria-label={`${name} · ${priceText(p)}${done ? ` · ${finishedWord(lang)}` : ""}`}>
+                  aria-label={`${pinned.has(p.id) ? L(lang, "Pinned: ", "Épinglé : ") : ""}${name} · ${priceText(p)}${done ? ` · ${finishedWord(lang)}` : ""}`}>
                   <ProductPicture p={p} />
                   <span className="bar-box-text">
-                    <span className={`bar-box-name${String(name).length > 22 ? " is-long" : ""}`}>{name}</span>{/* BAR FIT: a long name gets a smaller font */}
+                    <span className={`bar-box-name${String(name).length > 22 ? " is-long" : ""}`}>{pinned.has(p.id) && <span className="bar-box-pin" aria-hidden="true">📌</span>}{name}</span>{/* BAR FIT: a long name gets a smaller font */}
                     {done ? <span className="bar-box-fin">{finishedWord(lang)}</span> : <span className="bar-box-price">{priceText(p)}</span>}
                   </span>
                 </button>

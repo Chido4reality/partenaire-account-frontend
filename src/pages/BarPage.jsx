@@ -35,6 +35,7 @@ import { SHOP_TZ } from "../utils/shopTime";
 import { useCurrency } from "../utils/useCurrency";
 import POSPage from "./POSPage";
 import QuickGrid from "../components/bar/QuickGrid";
+import { useQuickPins, PinButton, QuickPinsSetup } from "../components/bar/QuickPins";
 import TablesRow from "../components/bar/TablesRow";
 import { BAR_CSS } from "../components/bar/barTheme";
 import { useBarChrome } from "../store/barChrome";
@@ -145,7 +146,10 @@ export default function BarPage() {
   });
   const F = floor.data;
   // FINISHED TODAY: ONE kit for the whole bar screen (grid, All items, the header list share its card + Undo toast)
-  const kit = useFinishedKit({ lang, barId, isOnline });
+  // QUICK SELL PINS (2026-12-02): an owner / manager pins from the ⋯ card and from Set up; a cashier never gets the button
+  const mayPin = mine.data?.can_setup === true;
+  const pins = useQuickPins({ lang, barId, canSetup: mayPin, isOnline });
+  const kit = useFinishedKit({ lang, barId, isOnline, cardExtra: mayPin ? (p, close) => <PinButton lang={lang} pins={pins} p={p} close={close} /> : null });
   const [finOpen, setFinOpen] = useState(false);
   const closeFin = useCallback(() => setFinOpen(false), []);
   // BAR OPENS ON THE FLOOR (Peter 2026-11-28): Bar Mode re-opened from the menu → Home + floor, no bill, no panel;
@@ -277,7 +281,8 @@ export default function BarPage() {
       {msg && <div role="status" className="bar-msg" style={{ borderColor: msg.ok ? "#22c55e" : "#ef4444", color: msg.ok ? "#86efac" : "#fca5a5" }}>{msg.text}</div>}
       {floor.isError && <div className="bar-msg" style={{ borderColor: "#ef4444", color: "#fca5a5" }}>{errText(lang, floor.error)}</div>}
       {setup && canSetup && <div className="bar-panel"><SetupPanel lang={lang} barId={barId} zones={zones} tables={tables} busy={busy} act={actL} patch={patch} />
-        <PadsPanel key={barId} lang={lang} barId={barId} tables={tables} /></div>}
+        <PadsPanel key={barId} lang={lang} barId={barId} tables={tables} />
+        <section style={{ ...card }}><QuickPinsSetup key={barId} lang={lang} barId={barId} pins={pins} /></section></div>}
       {/* ORDERS: a popover under its button (fixed — never pushes the page), like the notifications panel */}
       {finOpen && <FinishedPanel key={barId} lang={lang} kit={kit} onClose={closeFin} />}
       {kit.layer}

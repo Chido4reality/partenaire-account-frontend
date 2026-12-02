@@ -66,6 +66,34 @@ const TABLES = Array.from({ length: 4 }, (_, i) => ({ id: `t${i + 1}`, label: `T
 // P23 (JOB 3 PHASE 4a): self-order settings (st.so; "not_ready" = the server without 20261130a), guest requests
 // (st.requests, in the server's order: VIP first) and a guest phone on a table (st.guest = { t2: { visit_id, since, source } }).
 // Every write here is recorded in st.soWrites { m, p, body }.
+// QUICK SELL PINS (2026-12-02): st.pins = { [loc]: { ids, only } } (absent = the server before pins: quick-items { ids } only);
+// st.basis = the subtitle word quick-items answers (default "today"); st.pinsNotReady = a server without 20261207a (GET
+// ready:false, PUT 409); st.pinFail = the PUT refused 404. Every PUT is recorded in st.pinPuts { p, body }.
+function pinRoute(method, p, body, st) {
+  if (!st.pins && !st.pinsNotReady) return null;
+  const all = (loc) => (PRODUCTS[loc] || []).map((x) => ({ ...x, name: (st.longNames && st.longNames[x.id]) || x.name }));
+  const cur = (loc) => (st.pins && st.pins[loc]) || { ids: [], only: false };
+  const qi = p.match(/^\/bar\/([^/]+)\/quick-items$/);
+  if (qi && method === "GET") {
+    const P = cur(qi[1]), only = P.only && P.ids.length > 0, rest = all(qi[1]).map((x) => x.id).filter((id) => !P.ids.includes(id));
+    return { a: ok({ ids: only ? P.ids : [...P.ids, ...rest], pinned: P.ids, pins_only: only, basis: only ? null : (st.basis === undefined ? "today" : st.basis) }) };
+  }
+  const qp = p.match(/^\/bar\/([^/]+)\/quick-pins$/); if (!qp) return null;
+  const view = (loc) => { const P = cur(loc), by = new Map(all(loc).map((x) => [x.id, x]));
+    return { ready: !st.pinsNotReady, product_ids: P.ids, pins_only: P.only && P.ids.length > 0, products: P.ids.map((id) => ({ id, name: (by.get(id) || {}).name || "?", name_en: null })),
+      max: 12, updated_by_name: P.by || null, updated_at: P.at || null }; };
+  if (method === "GET") return { a: ok(view(qp[1])) };
+  if (method === "PUT") {
+    (st.pinPuts = st.pinPuts || []).push({ p, body });
+    if (st.pinsNotReady) return { status: 409, a: { success: false, code: "quick_pins_not_ready", message_en: "Quick sell pins are not switched on on this server yet.", message_fr: "Les produits épinglés ne sont pas encore activés sur ce serveur." } };
+    if (st.pinFail) return { status: 404, a: { success: false, code: "product_not_found", message_en: "A product is not on the menu any more — refresh and try again.", message_fr: "Un produit n'est plus au menu — actualisez et réessayez." } };
+    const prev = cur(qp[1]), ids = Array.isArray(body.product_ids) ? body.product_ids : [];
+    st.pins = st.pins || {};
+    st.pins[qp[1]] = { ids, only: ids.length ? ("pins_only" in body ? body.pins_only === true : prev.only) : false, by: "Boss Dozie", at: "2026-12-02T14:05:00Z" };
+    return { a: ok(view(qp[1])) };
+  }
+  return null;
+}
 function soRoute(method, p, body, st) {
   if (!st.so && !st.requests && !st.guest && !st.soPause) return null;
   const rec = () => (st.soWrites = st.soWrites || []).push({ m: method, p, body });
@@ -181,7 +209,8 @@ async function session(label, opts = {}) {
       localStorage.setItem("mp-pos-draft-cart", JSON.stringify({ state: { drafts: d }, version: 0 }));
     }
   }, { loggedOut: !!opts.loggedOut, pad: opts.pad || null, USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
-  const st = { longNames: opts.longNames || null, canSetup: opts.canSetup, pads: opts.pads || null, padsNotReady: !!opts.padsNotReady, delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
+  const st = { pins: opts.pins ? JSON.parse(JSON.stringify(opts.pins)) : null, pinsNotReady: !!opts.pinsNotReady, pinFail: !!opts.pinFail,
+    basis: "basis" in opts ? opts.basis : undefined, longNames: opts.longNames || null, canSetup: opts.canSetup, pads: opts.pads || null, padsNotReady: !!opts.padsNotReady, delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
     tableTab: !!opts.tableTab, tableTabQr: !!opts.tableTabQr, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
@@ -199,9 +228,11 @@ async function session(label, opts = {}) {
     if (req.method() !== "GET" && st.orders) { (st.bodies = st.bodies || []).push({ m: req.method(), p, body: req.postDataJSON() });
       const rm = p.match(/^\/bar\/rounds\/([^/]+)\/(serve|cancel)$/); if (rm) st.orders = st.orders.filter((o) => o.round_id !== rm[1]); }
     let a, status = 200;
-    const so = soRoute(req.method(), p, req.method() === "GET" ? null : (req.postDataJSON() || {}), st);
+    const pinr = pinRoute(req.method(), p, req.method() === "GET" ? null : (req.postDataJSON() || {}), st);
+    const so = pinr ? null : soRoute(req.method(), p, req.method() === "GET" ? null : (req.postDataJSON() || {}), st);
     const pw = req.method() !== "GET" ? (req.postDataJSON() || {}) : null;
-    if (so) { a = so.a; status = so.status || 200; }
+    if (pinr) { a = pinr.a; status = pinr.status || 200; }
+    else if (so) { a = so.a; status = so.status || 200; }
     else if (req.method() === "GET" && /^\/bar\/[^/]+\/pads$/.test(p) && st.padsNotReady) { status = 409; a = { success: false, code: "pads_not_ready", message_en: "Pads are not switched on on this server yet." }; }
     else if (req.method() === "POST" && /^\/bar\/[^/]+\/pads$/.test(p)) { (st.padWrites = st.padWrites || []).push({ p, body: pw });
       const t = TABLES.find((x) => x.id === pw.table_id); const pad = { id: "pad" + st.padWrites.length, table: { id: t.id, label: t.label, vip: false }, created_by_name: "Boss Dozie", created_at: new Date().toISOString(), last_seen_at: null };
@@ -1565,6 +1596,151 @@ try {
     check(`${tag}d the phone shell is exactly the viewport (${sh.h} = ${sh.vh}) and the iOS-only 100svh rule is in the page`, sh.shell && sh.h === sh.vh && sh.iosRule, JSON.stringify(sh));
     check(`${tag} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
+  }
+  // P37 (QUICK SELL PINS, Peter 2026-12-02 — approved: pins first in order, the ranking fills the rest, "Only my list",
+  // max 12, owner / manager pin, cashier read-only). Phone 360 / 390 / 430, EN + FR (P37_WIDTHS / P37_LANGS):
+  //   a  the pins (Mutzig, Coca) are the FIRST boxes, in order, with 📌; the third is not pinned; the subtitle says "Your list, then…"
+  //   b  ⋯ on Castel → "📌 Pin to Quick sell" ON SCREEN → ONE PUT { product_ids: [bon5, bon3, bon1] } (no switch sent) → the card closes,
+  //      Castel is the third box with 📌;  c  ⋯ on a pinned product offers "Unpin"
+  //   d  Set up → the list (Mutzig, Coca, Castel): ↓ on Mutzig → PUT [bon3, bon5, bon1]; ✕ Castel → PUT [bon3, bon5]; + Add "Bon Water"
+  //      → PUT [bon3, bon5, bon4] and the search clears
+  //   f  the Set up list fits: every control ≥ 40 px, no row wider than its box, no side scroll
+  //   e  "Only my list" → PUT { …, pins_only: true }; Done → EXACTLY the 3 pinned boxes, subtitle "Your drinks list"
+  //   at 360 only: g a CASHIER sees the 📌 order but no Pin button and never calls quick-pins; h a refused save (404) keeps the
+  //   card open with the server's words; n a server without 20261207a: Set up says "not switched on", the card has no Pin button
+  for (const W of (process.env.P37_WIDTHS || "360,390,430").split(",").map(Number)) for (const LG of (process.env.P37_LANGS || "en,fr").split(",")) if (want("P37") || want(`P37-${W}-${LG}`)) {
+    const fr = LG === "fr", tag = `P37 ${W} ${LG.toUpperCase()} ${ENGINE}`;
+    const T = (en, f) => (fr ? f : en);
+    const PINS = { [BON]: { ids: ["bon5", "bon3"], only: false } };
+    const base = { viewport: { width: W, height: 800 }, phone: true, lang: LG, noWait: true };
+    const order = (page) => page.evaluate(() => [...document.querySelectorAll(".bar-grid .bar-box")].map((b) => (b.dataset.pinned ? "📌" : "") + b.dataset.product));
+    const sub = (page) => page.locator(".bar-quick-sub").innerText().then((t) => t.trim());
+    const more = (page, id) => page.locator(".bar-box-cell", { has: page.locator(`[data-product="${id}"]`) }).locator(".bar-box-more").first();
+    const inView = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; }).catch(() => false);
+    const putsOf = (st) => (st.pinPuts || []).map((x) => x.body);
+    {
+      const { ctx, page, errs, st } = await session(`${tag} owner pins`, { ...base, pins: PINS });
+      await page.waitForFunction(() => document.querySelector('.bar-grid .bar-box[data-pinned="1"]'), null, { timeout: 60000 });
+      await page.waitForTimeout(400);
+      const o1 = await order(page), s1 = await sub(page);
+      check(`${tag}a the pins first, in order, with 📌 (Mutzig, Coca); the third not pinned; subtitle "${T("Your list, then today's best sellers", "Votre carte, puis les meilleures ventes du jour")}"`,
+        o1[0] === "📌bon5" && o1[1] === "📌bon3" && !/📌/.test(o1[2]) && s1 === T("Your list, then today's best sellers", "Votre carte, puis les meilleures ventes du jour"), JSON.stringify({ o1, s1 }));
+      await more(page, "bon1").click();
+      const pinB = page.locator('.bar-fin-card .bar-pin-btn[data-pin="on"]');
+      await pinB.waitFor({ timeout: 15000 });
+      const pinT = (await pinB.innerText()).trim(), pinIn = await inView(pinB), pinH = (await pinB.boundingBox()).height;
+      await pinB.click(); await page.waitForTimeout(900);
+      const cardGone = !(await page.locator(".bar-fin-card").count());
+      await page.waitForFunction(() => document.querySelectorAll('.bar-grid .bar-box[data-pinned="1"]').length === 3, null, { timeout: 15000 }).catch(() => {});
+      const o2 = await order(page);
+      check(`${tag}b ⋯ Castel → "📌 ${T("Pin to Quick sell", "Épingler en vente rapide")}" on screen (≥ 40 px) → ONE PUT [bon5, bon3, bon1], no switch sent → card closed, Castel 3rd with 📌`,
+        pinT === `📌 ${T("Pin to Quick sell", "Épingler en vente rapide")}` && pinIn && pinH >= 40 && JSON.stringify(putsOf(st)) === JSON.stringify([{ product_ids: ["bon5", "bon3", "bon1"] }])
+        && cardGone && JSON.stringify(o2.slice(0, 3)) === JSON.stringify(["📌bon5", "📌bon3", "📌bon1"]), JSON.stringify({ pinT, pinIn, pinH, puts: putsOf(st), cardGone, o2 }));
+      await more(page, "bon5").click();
+      const unB = page.locator('.bar-fin-card .bar-pin-btn[data-pin="off"]');
+      const unT = (await unB.innerText({ timeout: 15000 }).catch(() => "")).trim();
+      check(`${tag}c ⋯ on a pinned product → "📌 ${T("Unpin from Quick sell", "Retirer de la vente rapide")}"`, unT === `📌 ${T("Unpin from Quick sell", "Retirer de la vente rapide")}`, unT);
+      await page.locator(".bar-fin-card button", { hasText: T("Close", "Fermer") }).last().click();
+      // d Set up
+      await page.getByRole("button", { name: T(/Set up tables/, /Configurer les tables/) }).first().click();
+      const setupBox = page.locator(".bar-pins-setup");
+      await setupBox.waitFor({ timeout: 15000 }); await setupBox.scrollIntoViewIfNeeded();
+      const rows = () => page.locator(".bar-pin-row").evaluateAll((rs) => rs.map((r) => r.dataset.pinId));
+      const r0 = await rows();
+      const n0 = (st.pinPuts || []).length;
+      await page.getByRole("button", { name: T("Move Bon Mutzig down", "Descendre Bon Mutzig") }).click(); await page.waitForTimeout(700);
+      const r1 = await rows();
+      await page.getByRole("button", { name: T("Unpin Bon Castel", "Retirer Bon Castel") }).click(); await page.waitForTimeout(700);
+      const r2 = await rows();
+      await page.locator(".bar-pin-search").fill("Bo"); await page.waitForTimeout(400);
+      await page.locator(".bar-pin-add", { hasText: "Bon Water" }).click(); await page.waitForTimeout(800);
+      const r3 = await rows(), searchLeft = await page.locator(".bar-pin-search").inputValue();
+      const p3 = putsOf(st).slice(n0);
+      check(`${tag}d Set up: list Mutzig, Coca, Castel → ↓ Mutzig → PUT [bon3, bon5, bon1] → ✕ Castel → PUT [bon3, bon5] → + Bon Water → PUT [bon3, bon5, bon4]; search cleared`,
+        JSON.stringify(r0) === JSON.stringify(["bon5", "bon3", "bon1"]) && JSON.stringify(r1) === JSON.stringify(["bon3", "bon5", "bon1"]) && JSON.stringify(r2) === JSON.stringify(["bon3", "bon5"])
+        && JSON.stringify(r3) === JSON.stringify(["bon3", "bon5", "bon4"]) && searchLeft === ""
+        && JSON.stringify(p3) === JSON.stringify([{ product_ids: ["bon3", "bon5", "bon1"] }, { product_ids: ["bon3", "bon5"] }, { product_ids: ["bon3", "bon5", "bon4"] }]),
+        JSON.stringify({ r0, r1, r2, r3, searchLeft, p3 }));
+      await page.locator(".bar-pin-search").fill("Bo"); await page.waitForTimeout(400);   // the result buttons shown for the fit check
+      const fit = await page.evaluate(() => {
+        const box = document.querySelector(".bar-pins-setup"); const bad = [];
+        for (const e of box.querySelectorAll("button, input:not([type=checkbox]), label")) { const r = e.getBoundingClientRect(); if (r.width && r.height < 40) bad.push(`${e.tagName} "${(e.textContent || e.placeholder || "").trim().slice(0, 24)}" ${Math.round(r.height)}px`); }
+        for (const e of box.querySelectorAll(".bar-pin-row, .bar-pin-row *")) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push(`overflow ${e.className || e.tagName}`);
+        const bx = box.getBoundingClientRect();
+        for (const e of box.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > bx.right + 1 || r.left < bx.left - 1)) bad.push(`outside ${e.className || e.tagName} ${Math.round(r.right)}>${Math.round(bx.right)}`); }
+        if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(`side scroll ${document.documentElement.scrollWidth}>${innerWidth}`);
+        return bad;
+      });
+      if (process.env.P37_OUT) { (await import("node:fs")).mkdirSync(process.env.P37_OUT, { recursive: true }); await setupBox.screenshot({ path: `${process.env.P37_OUT}/${ENGINE}-${W}-${LG}-setup.png` }); await page.screenshot({ path: `${process.env.P37_OUT}/${ENGINE}-${W}-${LG}-setup-page.png` }); }
+      check(`${tag}f the Set up list fits: every control ≥ 40 px, nothing outside its box, no side scroll`, !fit.length, fit.slice(0, 6).join(" | "));
+      await page.locator(".bar-pin-search").fill("");
+      const nE = (st.pinPuts || []).length;
+      await page.locator(".bar-pins-only").check(); await page.waitForTimeout(800);
+      const pOnly = putsOf(st).slice(nE);
+      await page.getByRole("button", { name: T(/^Done$/, /^Terminé$/) }).first().click().catch(() => {});
+      await page.waitForFunction(() => document.querySelectorAll(".bar-grid .bar-box").length === 3, null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const o4 = await order(page), s4 = await sub(page);
+      if (process.env.P37_OUT) await page.screenshot({ path: `${process.env.P37_OUT}/${ENGINE}-${W}-${LG}-only.png` });
+      check(`${tag}e "${T("Only my list", "Seulement ma carte")}" → PUT { [bon3, bon5, bon4], pins_only: true } → the grid = EXACTLY the 3 pins, subtitle "${T("Your drinks list", "Votre carte")}"`,
+        JSON.stringify(pOnly) === JSON.stringify([{ product_ids: ["bon3", "bon5", "bon4"], pins_only: true }]) && JSON.stringify(o4) === JSON.stringify(["📌bon3", "📌bon5", "📌bon4"])
+        && s4 === T("Your drinks list", "Votre carte"), JSON.stringify({ pOnly, o4, s4 }));
+      check(`${tag} owner: no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+      await ctx.close();
+    }
+    if (W === 360) {
+      {
+        const { ctx, page, errs, st } = await session(`${tag} cashier`, { ...base, pins: PINS, canSetup: false });
+        await page.waitForFunction(() => document.querySelector('.bar-grid .bar-box[data-pinned="1"]'), null, { timeout: 60000 });
+        const o = await order(page);
+        await more(page, "bon1").click(); await page.locator(".bar-fin-card").waitFor({ timeout: 15000 });
+        const pinBtns = await page.locator(".bar-fin-card .bar-pin-btn").count();
+        const calls = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /quick-pins/.test(n)));
+        check(`${tag}g a CASHIER: the 📌 order (Mutzig, Coca first), the ⋯ card has NO Pin button, quick-pins never called`,
+          o[0] === "📌bon5" && o[1] === "📌bon3" && pinBtns === 0 && !calls.length && !(st.pinPuts || []).length, JSON.stringify({ o, pinBtns, calls }));
+        check(`${tag} cashier: no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+        await ctx.close();
+      }
+      {
+        const { ctx, page, errs } = await session(`${tag} refused save`, { ...base, pins: PINS, pinFail: true });
+        await page.waitForFunction(() => document.querySelector('.bar-grid .bar-box[data-pinned="1"]'), null, { timeout: 60000 });
+        await more(page, "bon1").click();
+        await page.locator('.bar-fin-card .bar-pin-btn[data-pin="on"]').click({ timeout: 15000 }); await page.waitForTimeout(900);
+        const open = await page.locator(".bar-fin-card").count(), note = (await page.locator(".bar-fin-card .bar-pin-note").innerText().catch(() => "")).trim();
+        check(`${tag}h a refused save (404): the card STAYS open with the server's words`, open === 1
+          && note === T("A product is not on the menu any more — refresh and try again.", "Un produit n'est plus au menu — actualisez et réessayez."), JSON.stringify({ open, note }));
+        check(`${tag} refused: no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+        await ctx.close();
+      }
+      {
+        const { ctx, page, errs } = await session(`${tag} server without 20261207a`, { ...base, pinsNotReady: true });
+        await page.waitForFunction(() => document.querySelectorAll(".bar-grid .bar-box").length >= 6, null, { timeout: 60000 });
+        await more(page, "bon1").click(); await page.locator(".bar-fin-card").waitFor({ timeout: 15000 });
+        const pinBtns = await page.locator(".bar-fin-card .bar-pin-btn").count();
+        await page.locator(".bar-fin-card button", { hasText: T("Close", "Fermer") }).last().click();
+        await page.getByRole("button", { name: T(/Set up tables/, /Configurer les tables/) }).first().click();
+        const nr = (await page.locator(".bar-pins-setup").innerText({ timeout: 15000 }).catch(() => "")).replace(/\s+/g, " ");
+        check(`${tag}n a server without 20261207a: no Pin button; Set up says "${T("Not switched on on this server yet.", "Pas encore activé sur ce serveur.")}"`,
+          pinBtns === 0 && nr.includes(T("Not switched on on this server yet.", "Pas encore activé sur ce serveur.")), JSON.stringify({ pinBtns, nr: nr.slice(0, 160) }));
+        check(`${tag} not-ready: no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+        await ctx.close();
+      }
+    }
+  }
+  // P37S: the subtitle says where the boxes come from — "Today's" ONLY when it is today's (Peter 2026-12-02)
+  for (const LG of (process.env.P37_LANGS || "en,fr").split(",")) if (want("P37S") || want(`P37S-${LG}`)) {
+    const fr = LG === "fr", tag = `P37S ${LG.toUpperCase()} ${ENGINE}`;
+    const CASES = [["today", fr ? "Meilleures ventes du jour" : "Today's best sellers"], ["sales", fr ? "Meilleures ventes (30 jours)" : "Best sellers (30 days)"],
+      ["stock", fr ? "En stock ici" : "In stock here"], [null, fr ? "Articles" : "Products"], ["old", fr ? "Meilleures ventes" : "Best sellers"]];
+    const got = [];
+    for (const [b, want2] of CASES) {
+      const { ctx, page, errs } = await session(`${tag} basis ${b}`, { viewport: { width: 390, height: 800 }, phone: true, lang: LG, noWait: true, ...(b === "old" ? {} : { pins: {}, basis: b }) });
+      await page.waitForFunction(() => document.querySelectorAll(".bar-grid .bar-box").length >= 6, null, { timeout: 60000 });
+      await page.waitForFunction((w) => document.querySelector(".bar-quick-sub")?.textContent.trim() === w, want2, { timeout: 8000 }).catch(() => {});
+      got.push({ b, s: (await page.locator(".bar-quick-sub").innerText()).trim(), want: want2, errs: errs.length });
+      await ctx.close();
+    }
+    check(`${tag} subtitle by where the boxes come from: ${CASES.map((c) => `${c[0]} → "${c[1]}"`).join(" · ")}`, got.every((g) => g.s === g.want && !g.errs), JSON.stringify(got));
   }
   // P31 (4c DUPLICATE GUARD): a request the server marks same_as → "⚠ same as hh:mm" (FR "identique à"), Lagos time; others none
   for (const P31 of ["P31", "P31F"]) if (want(P31) || want("P31")) {

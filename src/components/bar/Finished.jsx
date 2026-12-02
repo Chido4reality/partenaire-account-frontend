@@ -29,6 +29,7 @@ export const finishedWord = (lang) => L(lang, "Finished today", "Fini aujourd'hu
 export const FIN_CSS = `
 .bar-box-cell{position:relative;display:flex;min-width:0}
 .bar-box-cell>.bar-box{flex:1}
+.bar-box-pin{font-size:.8em;margin-right:4px}
 .bar-box.is-finished,.bar-row-finished{filter:grayscale(1);opacity:.55}
 .bar-box-fin{display:inline-block;align-self:flex-start;margin-top:2px;padding:1px 7px;border-radius:999px;background:#111827;color:#f9fafb;font-size:12px;font-weight:800;letter-spacing:.02em}
 .bar-box-more{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:rgba(15,23,42,.55);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
@@ -66,7 +67,8 @@ export function useFinished(barId) {
 }
 
 // the kit — state + handlers + ONE layer (card + toast) for the whole bar screen
-export function useFinishedKit({ lang, barId, isOnline }) {
+// cardExtra (QUICK SELL PINS, 2026-12-02): (product, close) => extra buttons for the ⋯ card — the owner / manager's 📌 Pin
+export function useFinishedKit({ lang, barId, isOnline, cardExtra = null }) {
   const qc = useQueryClient();
   const fin = useFinished(barId);
   const F = (fin.data && !Array.isArray(fin.data) && fin.data) || { manual: [], stock: [], products: [], can_order: false };
@@ -162,6 +164,7 @@ export function useFinishedKit({ lang, barId, isOnline }) {
                 {saving(cp.id, false) ? `⏳ ${savingText(lang)}` : `↩ ${L(lang, "Back on the menu", "Remettre au menu")}`}</button>}
               {(cManual || cStock) && F.can_order && card.onOrder && <button type="button" className="bar-cbtn" onClick={() => { const go = card.onOrder; setCard(null); go(cp); }}>
                 {L(lang, "Order anyway", "Commander quand même")}</button>}
+              {cardExtra && cardExtra(cp, () => setCard(null))}
               <button type="button" className="bar-cbtn" onClick={() => setCard(null)}>{L(lang, "Close", "Fermer")}</button>
             </div>
           </section>
