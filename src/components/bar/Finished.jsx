@@ -195,6 +195,7 @@ export function FinishedButton({ lang, kit, open, onToggle }) {
       aria-label={label} onClick={onToggle} data-count={n}>
       <span aria-hidden="true">⛔</span>
       <span className="bar-lbl-long"> {finishedWord(lang)}</span>
+      <span className="bar-lbl-short bar-word">{L(lang, "Finished", "Fini")}</span>{/* 2026-12-02 #6 */}
       {n > 0 && <span className="bar-finished-badge" style={{ marginLeft: 6, minWidth: 20, padding: "1px 7px", borderRadius: 999, fontSize: 13, fontWeight: 800, background: "#475569", color: "#fff" }}>{n}</span>}
     </button>
   );

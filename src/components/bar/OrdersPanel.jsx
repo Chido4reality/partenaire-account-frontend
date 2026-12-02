@@ -62,7 +62,11 @@ const POP_CSS = `
   background:#0f1f3f;color:#f8fafc;border:1px solid var(--bar-line,rgba(148,163,184,.28));border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.5);overflow:hidden}
 #bar-orders-pop .bop-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid rgba(148,163,184,.25);font-weight:800;font-size:15px;flex:none}
 #bar-orders-pop .bop-head button{margin-left:auto;background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer;padding:2px 6px}
-#bar-orders-pop .bop-body{flex:1;min-height:0;overflow-y:auto;padding:10px;display:grid;gap:8px;align-content:start}
+/* rows NEVER shrink: a grid (and flex items) in this height-capped, scrolling body squeezed each row to the space left
+   (38 px for 124 px of content) once the list had to scroll → the text spilled onto the next row (Peter 2026-12-02, P35) */
+#bar-orders-pop .bop-body{flex:1;min-height:0;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+#bar-orders-pop .bop-body>*{flex:none;min-height:min-content}
+#bar-orders-pop .bar-order-row,#bar-orders-pop .bar-request-row{overflow-wrap:anywhere}
 #bar-orders-pop .bar-order-row{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.3);
   background:rgba(255,255,255,.04);color:inherit;cursor:pointer;font-size:14px;line-height:1.35}
 #bar-orders-pop .bar-order-row:hover{background:rgba(255,255,255,.08)}
@@ -115,6 +119,7 @@ export function OrdersButton({ lang, barId, open, onToggle }) {
       style={vip ? { borderColor: "#f59e0b", color: "#fbbf24" } : undefined}>
       <span aria-hidden="true">{vip ? "👑" : "📋"}</span>
       <span className="bar-lbl-long"> {L(lang, "Orders", "Commandes")}</span>
+      <span className="bar-lbl-short bar-word">{L(lang, "Orders", "Commandes")}</span>{/* 2026-12-02 #6: a word under the icon on a phone */}
       {n > 0 && <span className="bar-orders-badge" style={{ marginLeft: 6, minWidth: 20, padding: "1px 7px", borderRadius: 999, fontSize: 13, fontWeight: 800,
         background: vip ? "#f59e0b" : "#2563eb", color: vip ? "#1f1300" : "#fff" }}>{n}</span>}
     </button>

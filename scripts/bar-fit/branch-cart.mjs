@@ -41,7 +41,9 @@ const APP = process.env.BAR_CART_APP ? resolve(os.tmpdir(), process.env.BAR_CART
 if (!process.env.BAR_CART_URL && !existsSync(resolve(APP, "bundle.js"))) { console.error(`no bundle in ${APP} — run node scripts/bar-fit/bundle.mjs first (same BAR_CART_TEETH)`); process.exit(2); }
 const PW = process.env.PW_MODULE || "C:/Users/Admin/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright/index.mjs";
 const CHROME = process.env.PW_CHROME || resolve(os.homedir(), "AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe");
-const { chromium } = await import(pathToFileURL(PW).href);
+const { chromium, webkit } = await import(pathToFileURL(PW).href);
+// BAR_ENGINE=webkit → Safari's engine (Playwright WebKit): iPhone Safari layout bugs Chromium never shows (Peter 2026-12-02: Orders rows overlapped on iPhone)
+const ENGINE = process.env.BAR_ENGINE === "webkit" ? "webkit" : "chromium";
 if (TEETH) console.log(`!!  TEETH ${TEETH}: bundle with the fix removed (${APP}) — this run MUST fail`);
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
@@ -125,7 +127,8 @@ function answer(path, q, st = {}) {
       figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) }, ...(st.vip && st.vip.has("t1") ? { is_vip: true } : {}) } : t) : TABLES.map((t) => (st.vip && st.vip.has(t.id) ? { ...t, is_vip: true } : t)),
     named_tabs: (st.named && st.named[path.split("/")[2]]) || [] });
   const qi = path.match(/^\/bar\/([^/]+)\/quick-items$/); if (qi) return ok({ ids: (PRODUCTS[qi[1]] || []).map((p) => p.id) });
-  if (path === "/products") return ok((PRODUCTS[q.get("location_id")] || []).map((p) => (st.vipPrice && st.vipPrice[p.id] ? { ...p, bar_vip_price: st.vipPrice[p.id] } : p)));
+  if (path === "/products") return ok((PRODUCTS[q.get("location_id")] || []).map((p) => (st.vipPrice && st.vipPrice[p.id] ? { ...p, bar_vip_price: st.vipPrice[p.id] } : p))
+    .map((p) => (st.longNames && st.longNames[p.id] ? { ...p, name: st.longNames[p.id] } : p)));   // P36: Peter's long names
   if (st.vipMissing && /^\/bar\/[^/]+\/vip-missing$/.test(path)) { (st.vipMissingReads = (st.vipMissingReads || 0) + 1); return ok(st.vipMissing); }
   if (path === "/products/multipart-availability") return ok({});
   if (path === "/held-carts") return ok([]);
@@ -151,15 +154,17 @@ const BASE = (process.env.BAR_CART_URL || "").replace(/\/+$/, "") || "http://loc
 const APP_HOST = new URL(BASE).hostname;
 if (!process.env.BAR_CART_URL) await new Promise((r) => server.listen(5198, r));
 else console.log(`target: DEPLOYED bundle at ${BASE}`);
-const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined,
+const browser = ENGINE === "webkit" ? await webkit.launch() : await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined,
   args: ["--disable-gpu", "--disable-extensions", "--js-flags=--max-old-space-size=384", "--renderer-process-limit=1", "--disable-dev-shm-usage"] });
+console.log(`engine: ${ENGINE}`);
 
 // opts.bepFirst — /bar/mine lists Bepanda first (staging's order); opts.drafts — saved carts seeded into the
 // app's own draft store ({ "<loc>": [items] }), e.g. a cart saved BEFORE the per-line branch field existed;
 // opts.at — the app-wide location at start (default Bonaberri); opts.noShift — locations with no open shift.
 async function session(label, opts = {}) {
   const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: "block",
-    ...(opts.phone ? { userAgent: "Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36", isMobile: true, hasTouch: true } : {}) });
+    ...(opts.phone ? { userAgent: ENGINE === "webkit" ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+      : "Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36", isMobile: true, hasTouch: true } : {}) });
   await ctx.addInitScript(({ loggedOut, pad, USER, ORG, BON, drafts, at, atName, lang, draftExtra }) => {
     if (location.pathname.startsWith("/order/")) return;   // the guest page (a pad after logout): never seed the app login there
     if (sessionStorage.getItem("__cart_init")) return; sessionStorage.setItem("__cart_init", "1");
@@ -174,7 +179,7 @@ async function session(label, opts = {}) {
       localStorage.setItem("mp-pos-draft-cart", JSON.stringify({ state: { drafts: d }, version: 0 }));
     }
   }, { loggedOut: !!opts.loggedOut, pad: opts.pad || null, USER, ORG, BON, drafts: opts.drafts || null, at: opts.at || null, atName: opts.at ? NAME[opts.at] : null, lang: opts.lang || "en", draftExtra: opts.draftExtra || null });
-  const st = { canSetup: opts.canSetup, pads: opts.pads || null, padsNotReady: !!opts.padsNotReady, delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
+  const st = { longNames: opts.longNames || null, canSetup: opts.canSetup, pads: opts.pads || null, padsNotReady: !!opts.padsNotReady, delay: null, sales: [], holds: [], bepFirst: !!opts.bepFirst, noShift: new Set(opts.noShift || []), named: opts.named || null, payMode: opts.payMode || null,
     approval: opts.approval || null, payAnswer: opts.payAnswer || null, oldShift: new Set(opts.oldShift || []), emptyTabs: opts.emptyTabs || [], proPlus: !!opts.proPlus,
     tableTab: !!opts.tableTab, tableTabQr: !!opts.tableTabQr, slowWrites: opts.slowWrites || 0, orders: opts.orders || null, vip: opts.vip ? new Set(opts.vip) : null,
     finished: opts.finished ? JSON.parse(JSON.stringify(opts.finished)) : null,
@@ -1362,7 +1367,7 @@ try {
   //   pane → a product → "Next round · 1" → the tab pane: Send round on screen → POST rounds · d Orders: Accept → POST,
   //   Decline + "Sold out" → POST { reason }, Pause → POST { paused: true } · e Tabs → Kim → Bill → Confirm on screen → POST /sales
   // Screenshots: P30_OUT=<dir> (each screen, per width + language).
-  for (const W of (process.env.P30_WIDTHS || "360,414").split(",").map(Number)) for (const LG of (process.env.P30_LANGS || "en,fr").split(",")) if (want("P30") || want(`P30-${W}-${LG}`)) {
+  for (const W of (process.env.P30_WIDTHS || "360,390,430").split(",").map(Number)) for (const LG of (process.env.P30_LANGS || "en,fr").split(",")) if (want("P30") || want(`P30-${W}-${LG}`)) {
     const fr = LG === "fr", H = W < 400 ? 740 : 896, tag = `P30 ${W} ${LG.toUpperCase()}`;
     const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
     const RQ = [{ id: "rqv", source: "qr", created_at: iso(2), visit_id: "gv2", table: { id: "t3", label: "T3" }, is_vip: true, lines: [{ product_id: "bon1", quantity: 2, name: "Bon Castel" }] },
@@ -1399,6 +1404,18 @@ try {
     await serve.waitFor({ timeout: 15000 }); await page.waitForTimeout(400);
     const tabPane = { sw: await page.locator(".bar-phone-switch").isVisible(), on: await page.locator("#bar-pane-tab").getAttribute("aria-selected"), grid: await page.locator(".bar-left").isVisible(), serve: await inView(serve) };
     await audit("tab pane"); await shot("2-tab");
+    // FIX LIST 2026-12-02 #7: round 1 is still waiting → the Bill button itself says "⏳ Serve round 1 first"; a tap calls
+    // nothing, the note names the round and round 1 is scrolled to + flashed
+    const blk = page.locator(".bar-side-card .bar-bill-blocked");
+    const blkT = (await blk.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    const closesBefore = (st.closes || []).length;
+    await blk.click().catch(() => {}); await page.waitForTimeout(700);
+    const blkFacts = await page.evaluate(() => { const r = document.querySelector('.bar-side-card [data-round-no="1"]'); const b = r && r.getBoundingClientRect();
+      return { note: [...document.querySelectorAll('.bar-side-card [role="status"]')].map((e) => e.textContent).join(" | "), flash: !!(r && r.classList.contains("is-flash")),
+        inView: !!b && b.top >= 0 && b.bottom <= innerHeight }; });
+    check(`${tag}g Bill while round 1 waits: the button reads "⏳ ${fr ? "Servez d'abord la tournée 1" : "Serve round 1 first"}"; a tap → NO server call, the note names round 1, round 1 on screen + flashed`,
+      blkT === `⏳ ${fr ? "Servez d'abord la tournée 1" : "Serve round 1 first"}` && (st.closes || []).length === closesBefore
+      && blkFacts.note.includes(fr ? "Servez d'abord la tournée 1" : "Serve round 1 first") && blkFacts.flash && blkFacts.inView, JSON.stringify({ blkT, blkFacts, closes: st.closes }));
     await serve.click(); await page.waitForTimeout(900);
     const sv = (st.bodies || []).filter((b) => b.p === "/bar/rounds/r1/serve");
     check(`${tag}b T1 → the TAB pane (switch shown, products hidden), the waiting round's ${fr ? "Servir" : "Serve"} ON SCREEN → POST /bar/rounds/r1/serve`,
@@ -1408,6 +1425,8 @@ try {
     const gridPane = { card: await page.locator(".bar-side-card").isVisible(), grid: await page.locator(".bar-left").isVisible() };
     await audit("products pane"); await shot("3-products");
     await page.locator(".bar-left .bar-box", { hasText: "Bon Castel" }).first().click(); await page.waitForTimeout(300);
+    const swT = (await page.locator("#bar-pane-tab").innerText()).replace(/\s+/g, " ").trim();
+    check(`${tag}h a round being built → the switch reads "${fr ? "Prochaine tournée" : "Next round"} · 1" (not "T1 · 1")`, swT === `${fr ? "Prochaine tournée" : "Next round"} · 1`, swT);
     const nx = page.locator("#bar-phone-next"); const nxT = (await nx.innerText().catch(() => "")).replace(/\s+/g, " ");
     const nxIn = await inView(nx);
     await nx.click().catch(() => {}); await page.waitForTimeout(400);
@@ -1442,8 +1461,106 @@ try {
     const confIn = await inView(conf); await audit("bill"); await shot("7-bill");
     await conf.click(); await page.waitForTimeout(1500);
     const pays = (st.pays || []).filter((x) => x.body.bar_tab_id === "nt6");
+    const strip = () => page.locator('button[aria-label="Open cart"], button[aria-label="Ouvrir le panier"]').count();
+    await page.locator(".bar-paid-card").waitFor({ timeout: 15000 }).catch(() => {});
+    const paid = { card: await page.locator(".bar-paid-card").count(), stripPaid: await strip() };
+    await shot("8-paid");
+    await page.locator(".bar-paid-next").click().catch(() => {}); await page.waitForTimeout(900);
+    paid.stripNext = await strip(); paid.billLinesNext = await page.locator(".bill-line").count();
+    await page.locator(".bar-pill", { hasText: "T1" }).first().click(); await page.waitForTimeout(900);
+    paid.stripT1 = await strip(); paid.billLinesT1 = await page.locator(".bill-line").count();
+    check(`${tag}i after payment: the Paid card with NO cart strip behind it; "${fr ? "Table suivante" : "Next table"}" → still none; T1 → no paid line anywhere`,
+      paid.card === 1 && !paid.stripPaid && !paid.stripNext && !paid.billLinesNext && !paid.stripT1 && !paid.billLinesT1, JSON.stringify(paid));
     check(`${tag}e ${fr ? "Notes" : "Tabs"} → Kim → ${fr ? "Addition" : "Bill"} → the bill: ${fr ? "✓ Valider" : "✓ Confirm"} ON SCREEN → ONE POST /sales { bar_tab_id: nt6 }`, confIn && pays.length === 1, JSON.stringify({ confIn, pays: pays.length }));
     check(`${tag}a every screen (floor, tab, products, draft, Orders, Decline, bill): NO side scroll, every Bar Mode control ≥ 40 px`, !bad.length, bad.join(" | "));
+    check(`${tag} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+  // P35 (Peter 2026-12-02, iPhone Safari): the Orders popover rows OVERLAPPED — "STALE" on top of the next "T2 — Round 1",
+  // "36 min" on the next card. Each row must GROW with its content. Per width (360 / 390 / 430) and language: long product
+  // names, a STALE round (7 h), a VIP round, guest requests. Asserts: no two rows' boxes intersect; nothing inside a row
+  // (every element with a box) sticks out of it; no row's content is taller than the row (scrollHeight). BAR_ENGINE=webkit
+  // runs it on Safari's engine — the engine Peter's phone uses (Chromium never showed it).
+  for (const W of (process.env.P35_WIDTHS || "360,390,430").split(",").map(Number)) for (const LG of (process.env.P35_LANGS || "en,fr").split(",")) if (want("P35") || want(`P35-${W}-${LG}`)) {
+    const fr = LG === "fr", tag = `P35 ${W} ${LG.toUpperCase()} ${ENGINE}`;
+    const now = Date.now(), iso = (m) => new Date(now - m * 60000).toISOString();
+    const LONG = ["Bon Castel Beer 65cl Returnable Bottle Extra Cold", "Brake Pads Premium Ceramic Front Set Toyota Corolla 2015", "TXN Test Product With A Really Long Name For The Bar"];
+    const tabOf = (id, lbl) => ({ tab: { id, kind: "table", name: null, status: "open", waiter_name: "Ada", sale_version: null }, table: { id: "t" + lbl.slice(1), label: lbl, zone: "Salle" } });
+    const ORD = [
+      { round_id: "r1", round_no: 1, version: 1, total: 18700, created_at: iso(7 * 60 + 5), sent_by_name: "Ada Okafor-Nwankwo", source: "staff", is_vip: false, ...tabOf("tt2", "T2"),
+        lines: [{ product_id: "bon1", name: LONG[0], quantity: 6, unit_price: 1000, line_total: 6000 }, { product_id: "bon2", name: LONG[1], quantity: 2, unit_price: 6350, line_total: 12700 }] },
+      { round_id: "r2", round_no: 2, version: 1, total: 1500, created_at: iso(36), sent_by_name: "Kusi", source: "qr", is_vip: true, ...tabOf("tt3", "T3"),
+        lines: [{ product_id: "bon2", name: LONG[2], quantity: 1, unit_price: 1500, line_total: 1500 }] },
+      { round_id: "r3", round_no: 1, version: 1, total: 3000, created_at: iso(31), sent_by_name: "Boss Dozie", source: "staff", is_vip: false, ...tabOf("tt1", "T1"),
+        lines: [{ product_id: "bon1", name: LONG[0], quantity: 3, unit_price: 1000, line_total: 3000 }] },
+      // a busy bar: the list must SCROLL (Peter's phone had more rows than the popover holds)
+      ...[4, 5, 6, 7, 8].map((n) => ({ round_id: "rx" + n, round_no: n - 2, version: 1, total: 2500 * n, created_at: iso(n === 8 ? 6 * 60 + 40 : 5 + n * 4), sent_by_name: "Ada", source: n % 2 ? "qr" : "staff", is_vip: n === 5,
+        ...tabOf("ttx" + n, "T" + n), lines: [{ product_id: "bon2", name: LONG[n % 3], quantity: n, unit_price: 2500, line_total: 2500 * n }] }))];
+    const RQ = [{ id: "rqa", source: "qr", created_at: iso(12), same_as: iso(14), visit_id: "gva", table: { id: "t2", label: "T2" }, is_vip: false,
+      lines: [{ product_id: "bon1", quantity: 2, name: LONG[0] }, { product_id: "bon2", quantity: 1, name: LONG[1] }] }];
+    const { ctx, page, errs } = await session(`${tag} Orders popover rows`, { viewport: { width: W, height: 800 }, phone: true, lang: LG, noWait: true, orders: ORD, requests: RQ });
+    await page.waitForFunction(() => [...document.querySelectorAll(".bar-box")].some((b) => b.textContent.includes("Bon ")), null, { timeout: 60000 });
+    await page.locator("#bar-orders-btn").click(); await page.locator(".bar-order-row").first().waitFor({ timeout: 15000 }); await page.waitForTimeout(500);
+    if (process.env.P35_OUT) { (await import("node:fs")).mkdirSync(process.env.P35_OUT, { recursive: true }); await page.screenshot({ path: `${process.env.P35_OUT}/${ENGINE}-${W}-${LG}.png` }); }
+    const f = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#bar-orders-pop .bar-order-row, #bar-orders-pop .bar-request-row")];
+      const R = rows.map((e) => e.getBoundingClientRect()), bad = [];
+      for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
+        const a = R[i], b = R[j]; const ov = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top), oh = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        if (ov > 0.5 && oh > 0.5) bad.push(`rows ${i}+${j} overlap ${Math.round(ov)}px`);
+      }
+      rows.forEach((row, i) => {
+        const r = R[i];
+        if (row.scrollHeight > row.clientHeight + 1) bad.push(`row ${i} content ${row.scrollHeight}px > box ${row.clientHeight}px`);
+        for (const e of row.querySelectorAll("*")) { const x = e.getBoundingClientRect(); if (!x.width || !x.height) continue;
+          if (x.bottom > r.bottom + 1 || x.top < r.top - 1 || x.right > r.right + 1 || x.left < r.left - 1)
+            bad.push(`row ${i}: "${(e.textContent || "").trim().slice(0, 18)}" sticks out (${Math.round(x.top)}–${Math.round(x.bottom)} vs ${Math.round(r.top)}–${Math.round(r.bottom)}, ${Math.round(x.left)}–${Math.round(x.right)} vs ${Math.round(r.left)}–${Math.round(r.right)})`); }
+      });
+      return { n: rows.length, stale: !!document.querySelector("#bar-orders-pop .bor-stale"), bad: bad.slice(0, 6), sideScroll: document.documentElement.scrollWidth > innerWidth + 1 };
+    });
+    check(`${tag}a Orders popover: ${f.n} rows (8 rounds incl. 2 STALE + 2 VIP, 1 request; the list scrolls), long names — no two rows overlap, nothing sticks out of its row, no side scroll`,
+      f.n === 9 && f.stale && !f.bad.length && !f.sideScroll, JSON.stringify(f));
+    check(`${tag} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
+    await ctx.close();
+  }
+
+  // P36 (Peter 2026-12-02, phone 360 / 390 / 430, EN + FR): #2 the branch name in FULL; #6 Orders / Finished / Tabs / Set up
+  // each with a short WORD under its icon, nothing cut, the header without side scroll; #3 no product name under the ⋯
+  // circle (long names: "TXN Test Product…", "Brake Pads Premium…"); #5 the shell = the viewport (no clipped menu); iOS's
+  // bottom bar itself cannot be emulated here — the iOS-only rule (100svh) is checked to be in the page.
+  for (const W of (process.env.P36_WIDTHS || "360,390,430").split(",").map(Number)) for (const LG of (process.env.P36_LANGS || "en,fr").split(",")) if (want("P36") || want(`P36-${W}-${LG}`)) {
+    const fr = LG === "fr", tag = `P36 ${W} ${LG.toUpperCase()} ${ENGINE}`;
+    const { ctx, page, errs } = await session(`${tag} header + product boxes`, { viewport: { width: W, height: 800 }, phone: true, lang: LG, noWait: true,
+      longNames: { bon1: "TXN Test Product With A Long Name", bon2: "Brake Pads Premium Ceramic Front Set", bon6: "Bon Heineken 65cl Returnable" } });
+    await page.waitForFunction(() => [...document.querySelectorAll(".bar-box")].some((b) => b.textContent.includes("TXN")), null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+    if (process.env.P36_OUT) { (await import("node:fs")).mkdirSync(process.env.P36_OUT, { recursive: true }); await page.screenshot({ path: `${process.env.P36_OUT}/${ENGINE}-${W}-${LG}.png` }); }
+    const h = await page.evaluate(() => {
+      const sel = document.querySelector(".bar-top .bar-select"), cs = getComputedStyle(sel);
+      const name = sel.tagName === "SELECT" ? sel.options[sel.selectedIndex].text : sel.textContent;
+      const cv = document.createElement("canvas").getContext("2d"); cv.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);   // the drawn arrow sits in padding-right
+      const btns = [...document.querySelectorAll(".bar-top-right > button")].map((b) => { const w = b.querySelector(".bar-word"); const r = b.getBoundingClientRect();
+        return { word: w ? w.textContent.trim() : null, shown: !!w && w.getBoundingClientRect().width > 0, cut: !!w && w.scrollWidth > w.clientWidth + 1, h: Math.round(r.height), right: Math.round(r.right) }; });
+      const top = document.querySelector(".bar-top");
+      return { name, own: sel.tagName !== "SELECT" || cs.appearance === "none" || cs.webkitAppearance === "none", textW: Math.round(cv.measureText(name).width), room: Math.round(room), btns, topOverflow: top.scrollWidth > top.clientWidth + 1, vw: innerWidth };
+    });
+    const words = fr ? ["Commandes", "Fini", "Notes", "Config."] : ["Orders", "Finished", "Tabs", "Set up"];
+    check(`${tag}a the branch "Bonaberri" in FULL, our look (never the native white box) (text ${h.textW}px ≤ room ${h.room}px)`, h.name === "Bonaberri" && h.own && h.textW <= h.room, JSON.stringify(h));
+    check(`${tag}b the header buttons read ${words.join(" · ")} — each word shown, none cut, each ≥ 40 px, none past the edge, no header side scroll`,
+      JSON.stringify(h.btns.map((b) => b.word)) === JSON.stringify(words) && h.btns.every((b) => b.shown && !b.cut && b.h >= 40 && b.right <= h.vw) && !h.topOverflow, JSON.stringify(h.btns));
+    const box = await page.evaluate(() => [...document.querySelectorAll(".bar-box-cell")].map((c) => {
+      const m = c.querySelector(".bar-box-more"), n = c.querySelector(".bar-box-name"); if (!m || !n) return null;
+      const mr = m.getBoundingClientRect(), cx = mr.left + mr.width / 2, cy = mr.top + mr.height / 2, R = 12;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      const hit = [...rg.getClientRects()].some((t) => t.right > cx - R && t.left < cx + R && t.bottom > cy - R && t.top < cy + R);
+      return { name: n.textContent.slice(0, 16), hit };
+    }).filter(Boolean));
+    check(`${tag}c no product name under the ⋯ circle (${box.length} boxes, long names included)`, box.length >= 6 && box.every((b) => !b.hit), JSON.stringify(box.filter((b) => b.hit)));
+    const sh = await page.evaluate(() => { const s = document.querySelector(".mp-shell-h"), r = s && s.getBoundingClientRect();
+      const css = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules].map((c) => c.cssText); } catch { return []; } }).join(" ");
+      return { shell: !!s, h: r && Math.round(r.height), vh: innerHeight, iosRule: /-webkit-touch-callout:\s*none\)\s*\{\s*\.mp-shell-h\s*\{\s*height:\s*100svh/.test(css) }; });
+    check(`${tag}d the phone shell is exactly the viewport (${sh.h} = ${sh.vh}) and the iOS-only 100svh rule is in the page`, sh.shell && sh.h === sh.vh && sh.iosRule, JSON.stringify(sh));
     check(`${tag} no page errors`, !errs.length, errs.slice(0, 2).join(" | "));
     await ctx.close();
   }

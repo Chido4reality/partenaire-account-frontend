@@ -1668,7 +1668,7 @@ export default function Layout() {
       // it slides off-screen with the rest of the shell when the drawer
       // opens — keeps the visual hierarchy consistent and avoids the
       // backdrop having to dodge a sticky element.
-      <div style={{ position: "relative", height: "100dvh", overflow: "hidden" }}>
+      <div className="mp-shell-h" style={{ position: "relative", overflow: "hidden" }}>
         {showOnboarding && user?.id && (
           <OnboardingGuide userId={user.id} lang={lang} onClose={() => setShowOnboarding(false)} />
         )}
@@ -1690,12 +1690,13 @@ export default function Layout() {
           onLogout={handleLogout}
         />
         <motion.div
+          className="mp-shell-h"
           animate={{ x: drawerOpen ? DRAWER_WIDTH : 0 }}
           transition={{ type: "spring", stiffness: 350, damping: 35 }}
           style={{
             display: "flex",
             flexDirection: "column",
-            height: "100dvh",
+            // height: .mp-shell-h (index.css) — 100dvh, 100svh on iOS (Safari's bottom bar)
             // Defensive safe-area-top: pushes the shell below the status bar
             // under Android 15+ edge-to-edge. No-ops today (opt-out → inset 0);
             // box-sizing keeps total height at 100dvh so nothing overflows.
