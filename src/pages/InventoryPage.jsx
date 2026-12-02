@@ -34,6 +34,7 @@ import PriceHistoryList from "../components/common/PriceHistoryList";
 import { isGoodsBuffer, withoutGoodsBuffer, withoutVirtualStores, locationLabel, locationTypeLabel, lowStockBannerText } from "../utils/locations"; // GOODS-BUFFER
 import { useIsWarehouseMode } from "../utils/workMode"; // WAREHOUSE MODE
 import { compressPhoto } from "../utils/photoCompress"; // ORANGE FALLBACK: every product photo ≤ ~1 MB JPEG
+import { photoBody } from "../utils/photoThumb"; // PRODUCT PHOTOS: + the tiny thumbnail
 
 // Sprint C — shared helper for the 4 product entry paths. Reads a File
 // from the camera/file picker, resizes if larger than 1920px on the
@@ -701,7 +702,7 @@ export default function InventoryPage() {
       // arrival — a failed upload doesn't roll back the product.
       if (newProduct.photo_data_url) {
         try {
-          await api.post(`/products/${product.id}/photo`, { data_url: newProduct.photo_data_url });
+          await api.post(`/products/${product.id}/photo`, await photoBody(newProduct.photo_data_url));
         } catch (e) {
           toast.error(lang === "en" ? "Product saved but photo upload failed" : "Produit créé mais l'envoi de la photo a échoué");
         }
@@ -2175,7 +2176,7 @@ export default function InventoryPage() {
                           setEditPhotoUploading(true);
                           const dataUrl = await readPhotoToDataUrl(f, lang);
                           if (!dataUrl) return;
-                          const r = await api.post(`/products/${editProduct.id}/photo`, { data_url: dataUrl });
+                          const r = await api.post(`/products/${editProduct.id}/photo`, await photoBody(dataUrl));
                           const newUrl = r.data && r.data.data && r.data.data.photo_url;
                           if (newUrl) setEditProduct(p => ({ ...p, photo_url: newUrl }));
                           toast.success(lang === "en" ? "✓ Photo uploaded" : "✓ Photo ajoutée");
@@ -2750,7 +2751,7 @@ export default function InventoryPage() {
                                 setBackfillUploading(p.id);
                                 const dataUrl = await readPhotoToDataUrl(f, lang);
                                 if (!dataUrl) return;
-                                await api.post(`/products/${p.id}/photo`, { data_url: dataUrl });
+                                await api.post(`/products/${p.id}/photo`, await photoBody(dataUrl));
                                 toast.success(lang === "en" ? "✓ Photo uploaded" : "✓ Photo ajoutée");
                                 invalidateAll();
                               } catch (err) { toast.error(err.message || "Upload failed"); }

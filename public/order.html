@@ -49,6 +49,8 @@ h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--li
 .tabs{display:flex;gap:8px;margin:10px 0 8px}.tabs button{flex:1;font-family:var(--serif);letter-spacing:.04em}
 .tabs .on{border-color:var(--gold2);color:var(--gold2);font-weight:700;box-shadow:0 0 0 1px rgba(232,201,118,.25),0 0 18px rgba(201,162,75,.28)}
 .it{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line2)}
+/* PRODUCT PHOTOS: a FIXED 48 px frame (the row never moves when a thumbnail arrives or fails); the image is added later */
+.it .pic{flex:0 0 48px;width:48px;height:48px;border-radius:10px;background:var(--card2);border:1px solid var(--line2);overflow:hidden}.it .pic img{width:100%;height:100%;object-fit:cover;display:block}
 .it .nm{flex:1;min-width:0;overflow-wrap:break-word;font-size:17px}.it .pr{white-space:nowrap;font-weight:700;color:var(--gold2);font-size:15px;margin-top:3px;letter-spacing:.01em}
 .q{display:flex;align-items:center;gap:6px}.q button{min-width:44px;padding:6px;color:var(--gold2)}.q span{min-width:20px;text-align:center;font-weight:700}
 .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:rgba(7,9,15,.96);border-top:1px solid var(--line)}
@@ -161,7 +163,7 @@ a{color:var(--mut)}
     m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
     cats.forEach(function (c) {
       x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it ro" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div></div>';
+        return '<div class="it ro" data-item="' + h(i.id) + '">' + pic(i) + '<div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div></div>';
       }).join("");
     });
     return x + '<button type="button" class="wide" id="back" style="margin-top:16px">' + L("Back", "Retour") + '</button>' + loginLink();
@@ -176,6 +178,42 @@ a{color:var(--mut)}
   function cartTotal() { return cartLines().reduce(function (s, l) { var i = itemOf(l.product_id); return s + (i ? i.price * l.quantity : 0); }, 0); }
   function qty(id) { var n = S.cart[id] || 0; return '<div class="q"><button type="button" class="minus" data-id="' + h(id) + '"' + (n ? "" : " disabled") + ' aria-label="-">−</button><span>' + n + '</span><button type="button" class="plus" data-id="' + h(id) + '" aria-label="+">+</button></div>'; }
 
+  // ── PRODUCT PHOTOS (Peter 2026-12-02) ── the server sends "thumb" ONLY when the shop's switch is ON (no key → no frame,
+  // no request: the page is exactly as before). Names + prices are drawn first; each frame gets its thumbnail AFTER the
+  // menu is on screen and usable (idle time, near the screen first); a failed one keeps its empty frame.
+  var PIC = { ok: {}, bad: {}, busy: {} }, picsLive = false;
+  function pic(i) {
+    if (!i || !("thumb" in i)) return "";
+    var u = i.thumb;
+    if (u && PIC.ok[u]) return '<div class="pic"><img src="' + h(u) + '" alt=""></div>';
+    return '<div class="pic"' + (u && !PIC.bad[u] ? ' data-pic="' + h(u) + '"' : "") + '></div>';
+  }
+  function picLoad(u) {
+    if (PIC.ok[u] || PIC.bad[u] || PIC.busy[u]) return;
+    PIC.busy[u] = 1;
+    var im = new Image();
+    im.onload = function () { PIC.ok[u] = 1; [].forEach.call($app.querySelectorAll(".pic[data-pic]"), function (el) {
+      if (el.getAttribute("data-pic") === u) { el.removeAttribute("data-pic"); var x = document.createElement("img"); x.alt = ""; x.src = u; el.appendChild(x); } }); };
+    im.onerror = function () { PIC.bad[u] = 1; [].forEach.call($app.querySelectorAll(".pic[data-pic]"), function (el) { if (el.getAttribute("data-pic") === u) el.removeAttribute("data-pic"); }); };
+    im.src = u;
+  }
+  var picIO = null;
+  function pics() {
+    var els = $app.querySelectorAll(".pic[data-pic]");
+    if (!els.length) return;
+    var go = function () {
+      picsLive = true;
+      els = $app.querySelectorAll(".pic[data-pic]");
+      if (!("IntersectionObserver" in window)) { [].forEach.call(els, function (el) { picLoad(el.getAttribute("data-pic")); }); return; }
+      if (picIO) picIO.disconnect();
+      picIO = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { picIO.unobserve(e.target); picLoad(e.target.getAttribute("data-pic")); } }); }, { rootMargin: "400px 0px" });
+      [].forEach.call(els, function (el) { picIO.observe(el); });
+    };
+    if (picsLive) return go();
+    // first time: after the menu has painted and the page is idle — never before
+    requestAnimationFrame(function () { setTimeout(function () { (window.requestIdleCallback || function (f) { setTimeout(f, 50); })(go, { timeout: 800 }); }, 0); });
+  }
+
   function menuScreen() {
     var m = S.menu || { items: [] }, paused = (S.menu && S.menu.paused) || (S.visit && S.visit.paused), x = head() + busyBanner(paused ? (S.menu && S.menu.paused ? S.menu : S.visit) : null);
     x += '<div class="tabs"><button type="button" id="tabMenu" class="' + (S.view === "menu" ? "on" : "") + '">' + L("Menu", "Menu") + '</button><button type="button" id="tabMine" class="' + (S.view === "mine" ? "on" : "") + '">' + L("My orders", "Mes commandes") + '</button></div>' + noteHtml() + joinedLine();
@@ -185,7 +223,7 @@ a{color:var(--mut)}
     m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
     cats.forEach(function (c) {
       x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it" data-item="' + h(i.id) + '"><div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div>' + qty(i.id) + '</div>';
+        return '<div class="it" data-item="' + h(i.id) + '">' + pic(i) + '<div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div>' + qty(i.id) + '</div>';
       }).join("");
     });
     var lines = cartLines(), n = lines.reduce(function (s, l) { return s + l.quantity; }, 0);
@@ -276,6 +314,7 @@ a{color:var(--mut)}
     else if (!S.token) x = startScreen();
     else x = menuScreen() + askOverlay();
     $app.innerHTML = x;
+    pics();
   }
 
   // ── actions ──

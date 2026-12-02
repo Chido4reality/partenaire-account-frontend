@@ -20,9 +20,9 @@ const ICONS = {
   glass: <path d="M6 3h12l-1.5 16a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2L6 3zm.8 6h10.4" />,
   plate: <path d="M3 13h18a9 9 0 0 1-18 0zm9-5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM2 13h20" />,
 };
-function ProductPicture({ p }) {
+function ProductPicture({ p, photos }) {
   const [broken, setBroken] = useState(false);
-  const src = productPhoto(p);
+  const src = productPhoto(p, photos);   // PRODUCT PHOTOS: thumbnail only, switch ON only; the box size is fixed (barTheme .bar-box-pic)
   if (src && !broken) return <img className="bar-box-pic" src={src} alt="" decoding="async" onError={() => setBroken(true)} />;
   const emoji = categoryIcon(p);
   if (emoji) return <span className="bar-box-pic bar-box-emoji" aria-hidden="true">{emoji}</span>;
@@ -70,7 +70,7 @@ export default function QuickGrid({ lang, barId, products, busy, onTap, priceTex
                   data-product={p.id} data-finished={done ? (kit.isManual(p.id) ? "manual" : "stock") : undefined} data-pinned={pinned.has(p.id) ? "1" : undefined}
                   {...(kit ? kit.press(p, onTap) : {})}
                   aria-label={`${pinned.has(p.id) ? L(lang, "Pinned: ", "Épinglé : ") : ""}${name} · ${priceText(p)}${done ? ` · ${finishedWord(lang)}` : ""}`}>
-                  <ProductPicture p={p} />
+                  <ProductPicture p={p} photos={!!(q.data && q.data.photos)} />
                   <span className="bar-box-text">
                     <span className={`bar-box-name${String(name).length > 22 ? " is-long" : ""}`}>{pinned.has(p.id) && <span className="bar-box-pin" aria-hidden="true">📌</span>}{name}</span>{/* BAR FIT: a long name gets a smaller font */}
                     {done ? <span className="bar-box-fin">{finishedWord(lang)}</span> : <span className="bar-box-price">{priceText(p)}</span>}
