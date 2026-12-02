@@ -27,7 +27,11 @@
      values (e.g. pt-[var(--safe-area-top)]). On non-notch viewports
      each value resolves to 0px. */
   --safe-area-top:    env(safe-area-inset-top, 0px);
-  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  /* ANDROID (Peter 2026-12-02): Chrome 135+ with viewport-fit=cover draws the page under the gesture bar and its
+     inset-bottom MOVES with Chrome's bottom "chin" — the menu labels went under the bar. The MAX inset (Chrome 136+)
+     reserves the gesture bar's height up front. Browsers without it (iOS, desktop) use the 0px fallback → the same
+     value as before. Every bottom element (Layout menu, cart sheet offset, drawer, chip) reads this one variable. */
+  --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), env(safe-area-max-inset-bottom, 0px));
   --safe-area-left:   env(safe-area-inset-left, 0px);
   --safe-area-right:  env(safe-area-inset-right, 0px);
 }
