@@ -194,7 +194,9 @@ const CASES = {
       before.frames.length === 30 && before.frames.every(([w, h]) => w === 48 && h === 48) && after.imgs >= 6 && JSON.stringify(before.rows) === JSON.stringify(after.rows)
       && (await noHScroll(page)) && !errs.length, JSON.stringify({ before, after, errs }));
     // when did the first image REQUEST start, against the frame the menu painted in? (a resource entry is written when
-    // its answer ends — read after the held images came; startTime is still the request's start)
+    // its answer ends — read after the server has ANSWERED ≥ 6 held images; startTime is still the request's start)
+    for (let i = 0; i < 40 && ST.log.filter((l) => l.path.startsWith("/img/")).length < 6; i++) await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
     const clk = await page.evaluate(() => { const s = performance.getEntriesByType("resource").filter((e) => /\/img\//.test(e.name)).map((e) => e.startTime);
       return { ...window.__t, n: s.length, first: s.length ? Math.min(...s) : null }; });
     check(`P2 no image request before the menu has PAINTED (menu painted ${clk.paintAt && clk.paintAt.toFixed(0)} ms, first image request ${clk.first && clk.first.toFixed(0)} ms)`,
