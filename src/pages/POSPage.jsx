@@ -2145,6 +2145,10 @@ export default function POSPage({ embed = null } = {}) {
         });
         if (bill) setBillPaid({ number: saleNumber, total, offline: !!data?.offline_queued });
         else setShowReceipt(true);
+        // BAR BILL (Peter 2026-12-02 #8): the paid lines leave the bill's cart AT ONCE — the strip "6 items · 18 700" stayed
+        // behind the Paid card. The receipt reads lastSale (set above), not the cart; the bill's cart is this embed's own
+        // state (never a draft), so nothing can reach the next table either way.
+        if (bill) { setCartRaw([]); setSheetOpen(false); }
         // BAR BILL: the tab is paid and the table free — the floor refreshes now; the Paid card goes back to it
         // A lost answer = New Sale's queue (same local_id, the server dedupes) — said as saved, not as paid.
         if (bill) {

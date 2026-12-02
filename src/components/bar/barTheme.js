@@ -12,6 +12,7 @@
 // sheet and the table card sits under the grid with a capped height. Proof: scripts/bar-fit/shots.mjs.
 export const BAR_CSS = `
 @supports (height:100dvh){.bar-shell{height:100dvh !important}}
+@supports (-webkit-touch-callout:none){.bar-shell{height:100svh !important}}   /* iPad Safari: the bottom bar draws over 100dvh (see index.css .mp-shell-h) */
 .bar-screen{--bar-bg:#0b1730;--bar-bg2:#0f1f3f;--bar-line:rgba(148,163,184,.28);--bar-amber:var(--brand,#FBC503);
   --bg-base:transparent;height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column;
   background:radial-gradient(120% 80% at 50% 0%,#132a52 0%,var(--bar-bg) 60%);color:#f8fafc}
@@ -21,6 +22,9 @@ export const BAR_CSS = `
 .bar-brand small{font-weight:500;opacity:.65;font-size:inherit}
 .bar-vsep{flex:none;width:1px;height:28px;background:var(--bar-line)}
 .bar-select{min-width:0;max-width:40vw;background:var(--bar-bg2);color:#f8fafc;border:1px solid var(--bar-line);border-radius:10px;padding:clamp(5px,.9vh,8px) 10px;font-weight:600;font-size:15px}
+/* OUR look, never the native one: Safari drew a white box with our white text on it (2026-12-02); the arrow is drawn here */
+select.bar-select{-webkit-appearance:none;appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 8%27%3E%3Cpath d=%27M1 1l5 5 5-5%27 fill=%27none%27 stroke=%27%23f8fafc%27 stroke-width=%272%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:12px 8px}
+select.bar-select option{background:#0f1f3f;color:#f8fafc}
 .bar-top-right{margin-left:auto;display:flex;gap:8px;flex:none}
 .bar-outline-btn{display:inline-flex;align-items:center;gap:8px;background:transparent;color:#f8fafc;border:1.5px solid var(--bar-line);
   border-radius:12px;padding:clamp(5px,.9vh,9px) 14px;font-weight:700;font-size:clamp(13px,1.1vw,15px);cursor:pointer;white-space:nowrap}
@@ -130,6 +134,8 @@ export const BAR_CSS = `
 /* JOB 3 PHASE 4c — PHONE (< 600 px, 360–414): a table = TWO panes with a switch ("T2" / "+ Add items"), each the full
    height, instead of a 230 px card squeezed under the grid; every control at least 40 px high */
 .bar-phone-switch,.bar-phone-next,.bar-hint-phone{display:none}
+/* tablets 600–899: the header exactly as before (Orders / Finished / ⚙ icons, Tabs as a word) — the phone words are < 600 only */
+@media (min-width:600px) and (max-width:899px){.bar-top-right .bar-word:not(.is-tab),.bar-top-right .bar-ico-phone{display:none}}
 @media (max-width:599px){
   .bar-phone-switch{display:flex;gap:8px;flex:none}
   .bar-hint-phone{display:inline}.bar-hint-wide{display:none}
@@ -143,7 +149,21 @@ export const BAR_CSS = `
     border-radius:12px;background:var(--bar-amber);color:var(--on-brand,#152B52);font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
   .bar-screen button,.bar-screen select,.bar-screen input:not([type=checkbox]):not([type=radio]){min-height:40px}
   /* ⋯: a 40 px tap area, the SAME 30 px visible circle (a bigger circle hid the product names) */
-  .bar-screen .bar-box-more{width:40px;height:40px;min-width:40px;top:0;right:0;border:none;background:radial-gradient(circle,rgba(15,23,42,.55) 0 14px,rgba(255,255,255,.45) 14px 15px,transparent 15.5px)}
+  /* ⋯: a 40 px tap area at the box's top-right corner, a 24 px visible circle; the NAME keeps clear of it (Peter 2026-12-02:
+     "TXN Test…", "Brake Pa…" were covered) */
+  .bar-screen .bar-box-more{width:40px;height:40px;min-width:40px;top:0;right:0;border:none;background:radial-gradient(circle,rgba(15,23,42,.55) 0 11px,rgba(255,255,255,.45) 11px 12px,transparent 12.5px)}
+  .bar-screen .bar-box-name{padding-right:22px}
+  /* the header on a phone = TWO lines (Peter 2026-12-02): 1) the branch in full ("Bonaberı" was cut), 2) Orders · Finished ·
+     Tabs · Set up, each an icon over a short word. 16 px in the select = no iOS zoom on focus. */
+  .bar-top{flex-wrap:wrap;row-gap:8px}
+  .bar-top .bar-select{flex:1 1 100%;max-width:none;width:100%;font-size:16px;white-space:normal;overflow-wrap:anywhere}
+  .bar-top-right{flex:1 1 100%;margin-left:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px}
+  .bar-top-right>button{min-width:0;flex-wrap:wrap;justify-content:center;align-content:center;gap:2px 4px;padding:4px 2px;font-size:12px;line-height:1.15}
+  .bar-top-right>button .bar-lbl-short.bar-word{order:5;flex:1 1 100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Bill blocked: the waiting rounds flash where the hint scrolled them */
+  .bar-round-waiting.is-flash{animation:bar-flash 1.6s ease-out 1}
+  @keyframes bar-flash{0%,40%{background:rgba(245,158,11,.35)}100%{background:transparent}}
+  .bar-bill-blocked{flex:1 1 100%;border-color:#f59e0b !important;color:#92400e !important;font-weight:800 !important}
   /* the tab card scrolls as ONE piece (a fixed foot took the whole card and hid the rounds + Serve); the money block and
      Bill / Take payment stack at full width */
   .bar-side-card{overflow-y:auto}

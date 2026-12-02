@@ -257,11 +257,11 @@ export default function BarPage() {
           <FinishedButton lang={lang} kit={kit} open={finOpen} onToggle={() => { setFinOpen((x) => !x); setOrdersOpen(false); setCounterOpen(false); setSetup(false); }} />
           <button type="button" className="bar-outline-btn is-accent" aria-pressed={counterOpen} aria-label={L(lang, "Counter tabs", "Notes au comptoir")} onClick={() => { setCounterOpen((x) => !x); setSetup(false); setOrdersOpen(false); }}>
             <span className="bar-lbl-long">{L(lang, "Counter tabs", "Notes au comptoir")}</span>
-            <span className="bar-lbl-short" aria-hidden="true">{L(lang, "Tabs", "Notes")}</span>{/* BAR FIT: phone = short labels, one header line */}
+            <span className="bar-lbl-short bar-ico-phone" aria-hidden="true">🧾</span><span className="bar-lbl-short bar-word is-tab" aria-hidden="true">{L(lang, "Tabs", "Notes")}</span>{/* phone: icon over a word */}
           </button>
           {canSetup && <button type="button" className="bar-outline-btn" aria-pressed={setup} aria-label={setup ? undefined : L(lang, "Set up tables", "Configurer les tables")}
             onClick={() => { setSetup((x) => !x); setCounterOpen(false); setOrdersOpen(false); }}>
-            {setup ? L(lang, "Done", "Terminé") : <><span className="bar-lbl-long">{L(lang, "Set up tables", "Configurer les tables")}</span><span className="bar-lbl-short" aria-hidden="true">⚙</span></>}</button>}
+            {setup ? L(lang, "Done", "Terminé") : <><span className="bar-lbl-long">{L(lang, "Set up tables", "Configurer les tables")}</span><span className="bar-lbl-short" aria-hidden="true">⚙</span><span className="bar-lbl-short bar-word" aria-hidden="true">{L(lang, "Set up", "Config.")}</span></>}</button>}
         </div>
       </header>
 
@@ -338,8 +338,20 @@ export default function BarPage() {
 // BAR BILL (Peter 2026-11-20): "Close tab" read like freeing the table — it is now "Bill / Addition": it
 // stops new rounds (the tab goes to "To pay") and opens the bill. "Take payment" opens the SAME POS payment
 // panel (BillView below), never a separate tender dropdown. A bill waiting for the boss says so here.
-export function TabActions({ lang, tab, busy, act, onBill, shift }) {
+// FIX LIST 2026-12-02 #7: "Serve round 2 first" / "Serve rounds 2 and 3 first" (FR "Servez d'abord la tournée 2" /
+// "… les tournées 2 et 3"). The server refuses the bill anyway (409 round_waiting); this names the rounds before a tap.
+export const serveFirstText = (lang, nos) => {
+  const list = nos.length < 2 ? String(nos[0]) : `${nos.slice(0, -1).join(", ")} ${L(lang, "and", "et")} ${nos[nos.length - 1]}`;
+  return nos.length < 2 ? L(lang, `Serve round ${list} first`, `Servez d'abord la tournée ${list}`)
+    : L(lang, `Serve rounds ${list} first`, `Servez d'abord les tournées ${list}`);
+};
+export function TabActions({ lang, tab, busy, act, onBill, shift, waitingNos = null, onBlocked = null }) {
   if (!tab) return null;
+  if (tab.status === "open" && waitingNos && waitingNos.length && onBlocked) {
+    const hint = serveFirstText(lang, waitingNos);
+    return <button type="button" className="bar-cbtn bar-bill-blocked" style={btn} data-blocked={waitingNos.join(",")} aria-label={`${L(lang, "Bill", "Addition")} — ${hint}`}
+      onClick={() => onBlocked(hint)}><span className="bar-hint-wide">{L(lang, "Bill", "Addition")}</span><span className="bar-hint-phone">⏳ {hint}</span></button>;
+  }
   const noShift = !!(shift && shift.need);
   const ap = tab.approval && (tab.approval.status === "pending" || tab.approval.status === "approved") ? tab.approval : null;
   if (tab.status === "open")
@@ -584,6 +596,15 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
 
   const saleV = T?.pa_sales?.version;
   const rounds = T?.rounds || [];
+  const waitingNos = rounds.filter((r) => r.status === "sent").map((r) => r.round_no).sort((a, b) => a - b);
+  const showWaiting = (hint) => {
+    setNote({ ok: false, text: `${hint} — ${L(lang, "or cancel them. Then the bill.", "ou annulez-les. Ensuite l'addition.")}` });
+    requestAnimationFrame(() => {
+      const els = [...document.querySelectorAll(".bar-side-card .bar-round-waiting")];
+      if (els[0]) els[0].scrollIntoView({ block: "center", behavior: "smooth" });
+      for (const e of els) { e.classList.remove("is-flash"); void e.offsetWidth; e.classList.add("is-flash"); }
+    });
+  };
   const draftTotal = draft.reduce((s, x) => s + x.price * x.qty, 0);
   const words = { sent: L(lang, "waiting at the bar", "en attente au bar"), served: L(lang, "served", "servie"), cancelled: L(lang, "cancelled", "annulée") };
   // the floor's copy of the tab carries the version / total the tab actions need
@@ -594,7 +615,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
     <>
       <div className="bar-phone-switch" role="tablist" aria-label={L(lang, "Table view", "Vue de la table")}>
         <button type="button" role="tab" id="bar-pane-tab" aria-selected={pane === "tab"} className={pane === "tab" ? "is-on" : ""} onClick={() => setPane("tab")}>
-          {title || L(lang, "Tab", "Note")}{draftCount ? ` · ${draftCount}` : ""}</button>
+          {draftCount ? `${L(lang, "Next round", "Prochaine tournée")} · ${draftCount}` : (title || L(lang, "Tab", "Note"))}</button>
         <button type="button" role="tab" id="bar-pane-grid" aria-selected={pane === "grid"} className={pane === "grid" ? "is-on" : ""} disabled={!isOpen} onClick={() => setPane("grid")}>
           ＋ {L(lang, "Add items", "Ajouter")}</button>
       </div>
@@ -649,7 +670,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
           {T && !foreign && (
             <>
               {rounds.map((rd) => (
-                <div key={rd.id} className="bar-line" style={{ display: "grid", gap: 4, opacity: rd.status === "cancelled" ? 0.5 : 1 }}>
+                <div key={rd.id} className={`bar-line${rd.status === "sent" ? " bar-round-waiting" : ""}`} data-round-no={rd.round_no} style={{ display: "grid", gap: 4, opacity: rd.status === "cancelled" ? 0.5 : 1 }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <strong>{L(lang, "Round", "Tournée")} {rd.round_no}</strong>
                     <span style={{ fontSize: 13, color: rd.status === "sent" ? "#b45309" : "#4b5563" }}>{words[rd.status] || rd.status}</span>
@@ -712,7 +733,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
               {(T.status === "open" || T.status === "closed") && (T.bill_lines || []).length > 0 && (
                 <button type="button" className="bar-cbtn bar-print-bill" style={btn} onClick={() => setPrinting(true)}>🖨 {billPrintLabel(lang)}</button>
               )}
-              <TabActions lang={lang} tab={floorTab} busy={busy} act={act} onBill={onBill} shift={shift} />
+              <TabActions lang={lang} tab={floorTab} busy={busy} act={act} onBill={onBill} shift={shift} waitingNos={waitingNos} onBlocked={showWaiting} />
             </div>
           )}
         </div>

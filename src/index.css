@@ -38,6 +38,11 @@
   --nav-active-bg:rgba(123,224,165,0.2);   /* active menu item; never set in POS Mode (falls back to today's yellow) */
 }
 html,body,#root{height:100%;background:var(--bg-base);color:var(--text-primary);font-family:var(--font-body);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;}
+/* the phone shell's height (Layout.jsx). iOS Safari draws its bottom bar OVER the page and 100dvh reaches under it — the
+   app's bottom menu looked clipped (Peter 2026-12-02, iPhone). On iOS only (-webkit-touch-callout = iOS WebKit), the
+   SMALL viewport (toolbars shown) keeps the menu above Safari's bar. Android / the app WebView / desktop: unchanged. */
+.mp-shell-h{height:100vh;height:100dvh}
+@supports (-webkit-touch-callout:none){.mp-shell-h{height:100svh}}
 ::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:var(--border-hover);border-radius:4px}
 .card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 18px;border-radius:var(--radius-md);font-family:var(--font-body);font-size:14px;font-weight:500;cursor:pointer;border:none;transition:all 0.15s;white-space:nowrap}
