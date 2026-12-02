@@ -108,10 +108,12 @@ function answer(path, q, st = {}) {
   // GET /bar/tabs/:id = the BILL: served lines + the boss's answer (st.approval). Since 2026-11-23 a tab holds
   // NO sale until its bill is paid through POST /sales (Bar Mode = layout only).
   // st.tableTab (P17): table T1 holds an OPEN tab "tt1" with one round waiting at the bar
+  const r1Served = [...(st.writes || []), ...(st.bodies || []).map((b) => b.p)].includes("/bar/rounds/r1/serve");   // 2026-12-02: a serve reads back
   if (st.tableTab && path === "/bar/tabs/tt1") return ok({ id: "tt1", name: null, status: "open", location_id: BON, table_id: "t1", sale_id: null, pa_sales: null,
     pa_bar_tables: { label: "T1" }, bill_lines: [], approval: null,
-    figures: { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 },
-    rounds: [{ id: "r1", round_no: 1, status: "sent", version: 1, total: 1500, ...(st.tableTabQr ? { source: "qr", sent_by_name: "Ada" } : {}),   // P24Q: a round from a guest request
+    figures: r1Served ? { ordered: 1500, served: 1500, waiting: 0, paid: 0, balance_due: 1500, service_status: "served", payment_status: "unpaid", rounds_waiting: 0, rounds_served: 1 }
+      : { ordered: 1500, served: 0, waiting: 1500, paid: 0, balance_due: 0, service_status: "waiting", payment_status: "unpaid", rounds_waiting: 1, rounds_served: 0 },
+    rounds: [{ id: "r1", round_no: 1, status: r1Served ? "served" : "sent", version: 1, total: 1500, ...(st.tableTabQr ? { source: "qr", sent_by_name: "Ada" } : {}),   // P24Q: a round from a guest request
       pa_bar_round_items: [{ product_id: "bon2", quantity: 1, unit_price: 1500, pa_products: { name: "Bon Guinness" } }] }] });
   const tb = path.match(/^\/bar\/tabs\/([^/]+)$/); if (tb) { (st.tabReads = st.tabReads || []).push(tb[1]);
     const named = Object.values(st.named || {}).flat().find((t) => t.id === tb[1]) || {};
