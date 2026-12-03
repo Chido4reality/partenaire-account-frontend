@@ -35,6 +35,7 @@ import { isGoodsBuffer, withoutGoodsBuffer, withoutVirtualStores, locationLabel,
 import { useIsWarehouseMode } from "../utils/workMode"; // WAREHOUSE MODE
 import { compressPhoto } from "../utils/photoCompress"; // ORANGE FALLBACK: every product photo ≤ ~1 MB JPEG
 import { photoBody } from "../utils/photoThumb"; // PRODUCT PHOTOS: + the tiny thumbnail
+import ManageCategories, { CategorySelect } from "../components/common/ManageCategories"; // FIX LIST 2026-12-03 #4
 
 // Sprint C — shared helper for the 4 product entry paths. Reads a File
 // from the camera/file picker, resizes if larger than 1920px on the
@@ -149,6 +150,8 @@ export default function InventoryPage() {
   const [showArchived, setShowArchived] = useState(false); // ARCHIVE-RESTORE-UI: Products-tab toggle
   const [showRapidEntry, setShowRapidEntry] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showCats, setShowCats] = useState(false);   // FIX LIST 2026-12-03 #4: Manage categories (owner / manager)
+  const canManageCats = isOwner || isManager;
   const [showBackfill, setShowBackfill] = useState(false);   // Sprint C — photo backfill modal
   const [backfillUploading, setBackfillUploading] = useState(null); // id of product currently uploading
   // FU.4 — migrate-duplicates modal state + candidates query.
@@ -617,9 +620,9 @@ export default function InventoryPage() {
   const canExpiry = hasFeature(effectivePlan, "track_expiry");
   const isTracked = (pid) => !!(products.find((p) => p.id === pid) || {}).track_expiry;
 
-  // MP-SKU: the Category selector was removed from Add/Edit (seeded categories are
-  // auto-parts-specific). The category_id column + existing categorized products
-  // are untouched; new products just save with a null category.
+  // MP-SKU removed the Category selector (seeded auto-parts categories); FIX LIST 2026-12-03 #4 brings it back with the
+  // shop's OWN categories (Manage categories, owner / manager) — the guest menu and Bar Mode group by it.
+  // No category = null (« Autres »).
 
   // MP-MULTIPART-VISIBILITY: kit parents hold NO pa_stock row (parts hold the
   // stock), so the stock-derived tabs never listed them. Fetch each parent's
@@ -832,6 +835,7 @@ export default function InventoryPage() {
         barcode: editProduct.barcode || null,
         sku: (editProduct.sku || "").trim() || null,   // optional back-office identifier
         unit: editProduct.unit,
+        ...(editProduct._catTouched ? { category_id: editProduct.category_id || null } : {}),   // MANAGE CATEGORIES
         cost_price: +editProduct.cost_price || 0,
         sell_price: +editProduct.sell_price,
         wholesale_price: +editProduct.wholesale_price || 0,
@@ -1380,6 +1384,8 @@ export default function InventoryPage() {
                 style={atInventoryCap ? { opacity: 0.55 } : {}}>
                 📊 {lang === "en" ? "Import CSV" : "Importer CSV"}{atInventoryCap ? " 🔒" : ""}
               </button>
+              {canManageCats && <button className="btn btn-secondary manage-cats-btn" onClick={() => setShowCats(true)}>
+                🗂 {lang === "en" ? "Categories" : "Catégories"}</button>}
               <button className="btn btn-primary" onClick={() => guardAdd(() => setShowAddProduct(true))}
                 style={atInventoryCap ? { opacity: 0.55 } : {}}>
                 + {lang === "en" ? "Add Product" : "Ajouter produit"}{atInventoryCap ? " 🔒" : ""}
@@ -1873,6 +1879,9 @@ export default function InventoryPage() {
                 </select>
               </div>
             </div>
+            {/* FIX LIST 2026-12-03 #4: the category (guest menu + Bar Mode group by it) */}
+            <CategorySelect lang={lang} value={newProduct.category_id} onChange={(v) => setNewProduct(p => ({ ...p, category_id: v || "" }))}
+              canManage={canManageCats} onManage={() => setShowCats(true)} />
 
             {/* MP-SKU: optional back-office identifier — auto-filled, editable, clearable. */}
             <div className="form-group">
@@ -2139,6 +2148,9 @@ export default function InventoryPage() {
                 </select>
               </div>
             </div>
+            {/* FIX LIST 2026-12-03 #4: sent ONLY when changed (some rows open this modal with a slim product → no category_id) */}
+            <CategorySelect lang={lang} value={editProduct.category_id} onChange={(v) => setEditProduct(p => ({ ...p, category_id: v, _catTouched: true }))}
+              canManage={canManageCats} onManage={() => setShowCats(true)} />
 
             {/* MP-SKU: keep the current SKU; Generate only on request (no auto-overwrite). */}
             <div className="form-group">
@@ -2418,6 +2430,7 @@ export default function InventoryPage() {
       {/* ══════════════════════════════════════════════════════════════════════ */}
       {/* ── MODAL: CSV IMPORT ── */}
       {/* ══════════════════════════════════════════════════════════════════════ */}
+      {showCats && <ManageCategories lang={lang} onClose={() => setShowCats(false)} />}
       {showImport && (
         <div className="modal-overlay" onClick={() => { setShowImport(false); setImportFile(null); setImportPreview([]); setImportResults(null); }}>
           <div className="modal" style={{ maxWidth: 680, maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>

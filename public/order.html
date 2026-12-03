@@ -51,7 +51,7 @@ h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--li
 .it{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line2)}
 /* PRODUCT PHOTOS: a FIXED 48 px frame (the row never moves when a thumbnail arrives or fails); the image is added later */
 .it .pic{flex:0 0 48px;width:48px;height:48px;border-radius:10px;background:var(--card2);border:1px solid var(--line2);overflow:hidden}.it .pic img{width:100%;height:100%;object-fit:cover;display:block}
-.it .nm{flex:1;min-width:0;overflow-wrap:break-word;font-size:17px}.it .pr{white-space:nowrap;font-weight:700;color:var(--gold2);font-size:15px;margin-top:3px;letter-spacing:.01em}
+.it .nm{flex:1;min-width:0;overflow-wrap:break-word;font-size:17px}.it .nmt{display:block;line-height:1.25;overflow-wrap:anywhere}.it .pr{white-space:nowrap;font-weight:700;color:var(--gold2);font-size:15px;margin-top:3px;letter-spacing:.01em}
 .q{display:flex;align-items:center;gap:6px}.q button{min-width:44px;padding:6px;color:var(--gold2)}.q span{min-width:20px;text-align:center;font-weight:700}
 .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:rgba(7,9,15,.96);border-top:1px solid var(--line)}
 .bar>div{max-width:532px;margin:0 auto}
@@ -97,8 +97,25 @@ a{color:var(--mut)}
   function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(n) { return Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/ | /g, " ") + " FCFA"; }
   function nm(o) { return (lang === "en" && o.name_en) || o.name || ""; }
+  // FIX LIST 2026-12-03 #4: menu sections in the SHOP's category order (Manage categories), « Autres » last; within a
+  // section the server's order (by name). Items without a category (or an archived one) → « Autres ».
+  function groups(items) {
+    var cats = [], by = {}, other = L("Other", "Autres");
+    items.forEach(function (i) { var c = i.category ? nm(i.category) : other; if (!by[c]) { by[c] = { name: c, sort: i.category ? Number(i.category.sort) || 0 : 1e9, items: [] }; cats.push(by[c]); } by[c].items.push(i); });
+    return cats.map(function (g, k) { g.k = k; return g; }).sort(function (a, b) { return (a.sort - b.sort) || (a.k - b.k); });
+  }
+  // FIX LIST 2026-12-03 #3: the name only — no unit ("pce", "carton") after it
+  function itemHead(i) { return '<div class="nm"><span class="nmt">' + h(nm(i)) + '</span><div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div>'; }
   function saveTok() { try { if (S.token) localStorage.setItem(KEY, JSON.stringify({ token: S.token, table: S.table })); else localStorage.removeItem(KEY); } catch (e) {} }
   function loadTok() { try { var v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v && v.token) { S.token = v.token; S.table = v.table || null; } } catch (e) {} }
+  // FIX LIST 2026-12-03 #1 RESUME: when THIS phone's visit closes for idleness, its token is kept (per branch code) so the same
+  // phone can continue on the same open tab (the server checks it is the table's last visit, closed idle, on that tab).
+  // Never on a pad. Dropped after any claim answer for that table and after "I'm done".
+  function rkey() { return "so-resume:" + CODE; }
+  function saveResume(tok, table) { if (PAD || !tok || !table || !table.id) return; try { localStorage.setItem(rkey(), JSON.stringify({ token: tok, table: table })); } catch (e) {} }
+  function loadResume() { try { var v = JSON.parse(localStorage.getItem(rkey()) || "null"); return v && v.token && v.table && v.table.id ? v : null; } catch (e) { return null; } }
+  function dropResume() { try { localStorage.removeItem(rkey()); } catch (e) {} }
+  function resumeFor(id) { var r = PAD ? null : loadResume(); return r && r.table.id === id ? r : null; }
 
   function call(method, path, body) {
     var o = { method: method, headers: {} };
@@ -110,7 +127,9 @@ a{color:var(--mut)}
   }
   // a dead visit anywhere → the closed screen
   function dead(r) {
-    if (r.status === 401 && S.token) { var why = r.body.reason || (r.body.code === "visit_closed" ? "closed" : "lost"); S.token = null; saveTok(); S.closed = why; render(); return true; }
+    if (r.status === 401 && S.token) { var why = r.body.reason || (r.body.code === "visit_closed" ? "closed" : "lost");
+      if (why === "idle") saveResume(S.token, S.table); else dropResume();
+      S.token = null; saveTok(); S.closed = why; render(); return true; }
     return false;
   }
   function busyMsg(o) { return (o && (lang === "en" ? o.message_en : o.message_fr)) || L("We're busy — please order with a waiter.", "Nous sommes très occupés — merci de commander auprès d'un serveur."); }
@@ -140,15 +159,21 @@ a{color:var(--mut)}
     if (T && !t) return x + '<p id="taken" class="err">' + L("This table's QR no longer works — please ask a waiter.", "Le QR de cette table ne fonctionne plus — merci de demander à un serveur.") + '</p>' + loginLink();
     if (t) {
       x += '<p class="card" id="atTable">' + L("You're at", "Vous êtes à la table") + ' <b>' + (t.vip ? CR + " " : "") + h(t.label) + '</b></p>';
-      if (!t.free) return x + '<p id="taken" class="err">' + L("This table is taken — ask a waiter.", "Cette table est occupée — demandez à un serveur.") + '</p>' + loginLink();
+      // RESUME: this phone's own visit here went idle → it may continue (the server decides; refused → "closed — ask a waiter")
+      if (!t.free && resumeFor(t.id) && !s.paused) return x + '<p class="card" id="resumeLine">' + L("Your phone was inactive. Continue on the same tab?", "Votre téléphone était inactif. Continuer sur la même note ?") + '</p>' +
+        '<button class="pri wide" id="go" type="button">' + L("Continue ordering", "Reprendre la commande") + '</button>' + loginLink();
+      // a refused claim's own note (e.g. a refused RESUME: "phone orders … closed") is the more precise message
+      if (!t.free) return x + (S.note ? noteHtml() : '<p id="taken" class="err">' + L("This table is taken — ask a waiter.", "Cette table est occupée — demandez à un serveur.") + '</p>') + loginLink();
       if (t.join && !s.paused) x += '<p class="card ok" id="join">' + L("You're joining " + h(t.label) + "'s open tab.", "Vous rejoignez la note ouverte de " + h(t.label) + ".") + '</p>';
       // fix #3: paused → the menu can still be READ (prices, no + / Send); the server refuses claim + requests anyway
       x += s.paused ? '<button class="wide" id="peek" type="button">' + L("See the menu", "Voir le menu") + '</button>'
         : '<button class="pri wide" id="go" type="button">' + L("Continue without login", "Continuer sans connexion") + '</button>';
     } else {
       x += '<p class="mut">' + L("Pick your table:", "Choisissez votre table :") + '</p><div class="grid" id="picker">' + s.tables.map(function (t) {
-        return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + (t.free && !s.paused ? "" : " disabled") + '>' + (t.vip ? CR + " " : "") + h(t.label) +
-          (!t.free ? '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>'
+        var mine = !t.free && !!resumeFor(t.id);   // RESUME: this phone's own idle visit
+        return '<button type="button" class="pick" data-id="' + h(t.id) + '"' + ((t.free || mine) && !s.paused ? "" : " disabled") + '>' + (t.vip ? CR + " " : "") + h(t.label) +
+          (mine ? '<br><span class="mut">' + L("Continue my order", "Reprendre ma commande") + '</span>'
+            : !t.free ? '<br><span class="mut">' + L("Taken — ask a waiter", "Occupée — demandez à un serveur") + '</span>'
             : t.join ? '<br><span class="mut">' + L("Open tab — join", "Note ouverte — rejoindre") + '</span>' : "") + '</button>';
       }).join("") + '</div>';
       if (s.paused) x += '<button class="wide" id="peek" type="button" style="margin-top:10px">' + L("See the menu", "Voir le menu") + '</button>';
@@ -159,11 +184,9 @@ a{color:var(--mut)}
   function previewScreen() {
     var m = S.preview, x = head() + busyBanner(m) + '<h1>' + L("Menu", "Menu") + '</h1><p class="mut" id="ro">' + L("Ordering from this phone is paused — prices only.", "La commande par téléphone est en pause — prix seulement.") + '</p>';
     if (!m.items.length) x += '<p class="mut" id="empty">' + L("Nothing to order right now — ask a waiter.", "Rien à commander pour le moment — demandez à un serveur.") + '</p>';
-    var cats = [], by = {};
-    m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
-    cats.forEach(function (c) {
-      x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it ro" data-item="' + h(i.id) + '">' + pic(i) + '<div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div></div>';
+    groups(m.items).forEach(function (g) {
+      x += '<h2>' + h(g.name) + '</h2>' + g.items.map(function (i) {
+        return '<div class="it ro" data-item="' + h(i.id) + '">' + pic(i) + itemHead(i) + '</div>';
       }).join("");
     });
     return x + '<button type="button" class="wide" id="back" style="margin-top:16px">' + L("Back", "Retour") + '</button>' + loginLink();
@@ -219,11 +242,9 @@ a{color:var(--mut)}
     x += '<div class="tabs"><button type="button" id="tabMenu" class="' + (S.view === "menu" ? "on" : "") + '">' + L("Menu", "Menu") + '</button><button type="button" id="tabMine" class="' + (S.view === "mine" ? "on" : "") + '">' + L("My orders", "Mes commandes") + '</button></div>' + noteHtml() + joinedLine();
     if (S.view === "mine") return x + mineScreen();
     if (!m.items.length) return x + '<p class="mut" id="empty">' + L("Nothing to order right now — ask a waiter.", "Rien à commander pour le moment — demandez à un serveur.") + '</p>';
-    var cats = [], by = {};
-    m.items.forEach(function (i) { var c = i.category ? nm(i.category) : L("Other", "Autres"); if (!by[c]) { by[c] = []; cats.push(c); } by[c].push(i); });
-    cats.forEach(function (c) {
-      x += '<h2>' + h(c) + '</h2>' + by[c].map(function (i) {
-        return '<div class="it" data-item="' + h(i.id) + '">' + pic(i) + '<div class="nm">' + h(nm(i)) + (i.unit ? ' <span class="mut">' + h(i.unit) + '</span>' : "") + '<div class="pr">' + (i.vip ? CR + " " : "") + money(i.price) + '</div></div>' + qty(i.id) + '</div>';
+    groups(m.items).forEach(function (g) {
+      x += '<h2>' + h(g.name) + '</h2>' + g.items.map(function (i) {
+        return '<div class="it" data-item="' + h(i.id) + '">' + pic(i) + itemHead(i) + qty(i.id) + '</div>';
       }).join("");
     });
     var lines = cartLines(), n = lines.reduce(function (s, l) { return s + l.quantity; }, 0);
@@ -295,7 +316,8 @@ a{color:var(--mut)}
         (r.total != null ? '<span style="margin-left:auto;font-weight:700">' + money(r.total) + '</span>' : "") + '</div>'; }).join("") +
       '<span class="mut">' + L("Already sent — no need to order them again. Pay at the bar.", "Déjà envoyées — inutile de les recommander. Payez au comptoir.") + '</span></div>' : "";
     return head() + '<h1 id="closed">' + L("Thank you — this visit is closed", "Merci — cette visite est terminée") + '</h1><div class="orn"></div><p id="why" data-why="' + h(S.closed) + '">' + h(lang === "en" ? w[0] : w[1]) + '</p>' +
-      wl + '<button type="button" id="again"' + (PAD ? ' class="pri wide"' : "") + '>' + (PAD ? L("Next guest", "Client suivant") : L("Start again", "Recommencer")) + '</button>';
+      wl + (S.closed === "idle" && S.table && resumeFor(S.table.id) ? '<button type="button" class="pri wide" id="resume">' + L("Continue ordering", "Reprendre la commande") + '</button>' : "") +
+      '<button type="button" id="again"' + (PAD ? ' class="pri wide"' : "") + '>' + (PAD ? L("Next guest", "Client suivant") : L("Start again", "Recommencer")) + '</button>';
   }
   function askOverlay() {
     if (!S.ask || !S.timing) return "";
@@ -344,19 +366,22 @@ a{color:var(--mut)}
     S.busy = true; S.note = null;
     var body = { table_id: id }; if (T) body.link_table_id = T;
     var k = claimKey(id); if (k) body.client_token = k;
+    var rs = resumeFor(id); if (rs) body.resume_token = rs.token;
     return claimCall(body, 2).then(function (r) {
       S.busy = false;
-      if (r.status !== 0 && r.status < 500) claimDone();   // a final answer (made, or refused): the next claim gets a new token
+      if (r.status !== 0 && r.status < 500) { claimDone(); if (rs) dropResume(); }   // a final answer (made, or refused): the next claim gets a new token
       if (r.status === 201) {
         var d = r.body.data;
         S.token = d.token; S.table = d.table; setTiming(d); saveTok(); S.view = "menu"; S.preview = null;
-        if (d.joined_tab) S.note = { ok: true, text: L("You joined " + d.table.label + "'s open tab.", "Vous avez rejoint la note ouverte de " + d.table.label + ".") };
+        if (d.resumed) S.note = { ok: true, text: L("Welcome back — you're still on " + d.table.label + "'s tab.", "Bon retour — vous êtes toujours sur la note de " + d.table.label + ".") };
+        else if (d.joined_tab) S.note = { ok: true, text: L("You joined " + d.table.label + "'s open tab.", "Vous avez rejoint la note ouverte de " + d.table.label + ".") };
         // fix #4: the claim answer carries the menu → no second round trip before the menu shows
         if (d.menu && d.menu.items) { S.menu = d.menu; if (d.menu.table) S.table = Object.assign({}, S.table, d.menu.table); render(); return loadVisit(); }
         return loadMenu();
       }
       var c = r.body.code;
-      S.note = { ok: false, text: c === "table_taken" ? L("This table was just taken — ask a waiter.", "Cette table vient d'être prise — demandez à un serveur.")
+      S.note = { ok: false, text: c === "table_taken" && rs ? L("Phone orders for this table are closed — ask a waiter.", "Les commandes par téléphone de cette table sont fermées — demandez à un serveur.")
+        : c === "table_taken" ? L("This table was just taken — ask a waiter.", "Cette table vient d'être prise — demandez à un serveur.")
         : c === "self_order_paused" ? busyMsg(r.body) : c === "too_many_visits" ? L("Too many tries — wait a few minutes.", "Trop d'essais — patientez quelques minutes.")
         : L("Could not start — try again.", "Impossible de commencer — réessayez.") };
       return loadStart();
@@ -397,7 +422,7 @@ a{color:var(--mut)}
       S.busy = false; S.confirmEnd = false;
       if (r.status === 200 || r.status === 401) {
         S.closedWaiting = r.status === 200 && r.body.data && r.body.data.kept ? waitingNow : null;
-        S.token = null; saveTok(); S.closed = r.status === 200 ? "guest" : (r.body.reason || "closed"); render(); return; }
+        dropResume(); S.token = null; saveTok(); S.closed = r.status === 200 ? "guest" : (r.body.reason || "closed"); render(); return; }
       S.note = { ok: false, text: L("Could not stop — ask a waiter.", "Impossible d'arrêter — demandez à un serveur.") }; render();
     });
   }
@@ -425,6 +450,7 @@ a{color:var(--mut)}
     else if (b.id === "endYes") endVisit();
     else if (b.id === "alive") call("POST", "/visit/alive", {}).then(function (r) { if (dead(r)) return; setTiming(r.body.data); S.ask = false; render(); });
     else if (b.id === "again") nextGuest();
+    else if (b.id === "resume") { var rt = S.table; S.closed = null; S.closedWaiting = null; S.menu = null; S.visit = null; S.cart = {}; S.note = null; claim(rt.id); }
   });
 
   function nextGuest() { if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; } S.closed = null; S.closedWaiting = null; S.menu = null; S.visit = null; S.cart = {}; S.table = null; S.note = null; loadStart(); }
