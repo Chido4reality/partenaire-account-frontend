@@ -3771,7 +3771,10 @@ export default function POSPage({ embed = null } = {}) {
                     transition={{ duration: 0.22 }}
                     style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: mobile ? "12px 14px" : "11px 14px", minHeight: rowHeight, cursor: "pointer", borderBottom: i < filteredProducts.length - 1 ? "1px solid var(--border)" : "none" }}>
                     <div style={{ flex: 1, paddingRight: 12, minWidth: 0 }}>
-                      <div style={{ fontSize: mobile ? 14 : 13, fontWeight: 600, marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+                      {/* BAR MODE "All items" (FIX LIST 2026-12-03 #2): the name wraps to 2 lines ("tub…" was cut); New Sale unchanged */}
+                      <div className={embed ? "pos-embed-name" : undefined} style={embed
+                        ? { fontSize: mobile ? 14 : 13, fontWeight: 600, marginBottom: 4, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflowWrap: "anywhere", lineHeight: 1.25 }
+                        : { fontSize: mobile ? 14 : 13, fontWeight: 600, marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
                       <div style={{ fontSize: 11, color: "var(--text-muted)", display: "flex", gap: 8, alignItems: "center" }}>
                         {p.barcode && <span style={{ fontFamily: "monospace" }}>{p.barcode}</span>}
                         {isKit ? (

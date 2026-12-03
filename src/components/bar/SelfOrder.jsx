@@ -76,6 +76,41 @@ export function GuestStrip({ lang, guest, onEnded }) {
   );
 }
 
+// FIX LIST 2026-12-03 #1 — on a table card whose OPEN tab a phone was on but no phone holds now (floor `phones`):
+//   stopped (staff / idle) → "📵 Phone orders stopped" + « Autoriser les téléphones » / "Allow phones again" (owner / manager /
+//   cashier of the branch; POST /bar/tables/:id/allow-phones, audited): the NEXT phone that scans this table joins the tab,
+//   once. Idle → the same phone can also continue by itself (said under the button).
+//   allowed → "📱 Phones allowed — waiting for a phone" (nothing to tap; "Stop phone orders" on the next phone takes it back).
+export const allowPhonesWord = (lang) => L(lang, "Allow phones again", "Autoriser les téléphones");
+export function PhonesStrip({ lang, tableId, phones, onDone }) {
+  const qc = useQueryClient();
+  const [err, setErr] = useState(null);
+  const allow = useMutation({
+    mutationFn: () => api.post(`/bar/tables/${tableId}/allow-phones`, {}).then((r) => r.data?.data),
+    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ["bar-floor"] }); if (onDone) onDone(); },
+    onError: (e) => setErr(errText(lang, e)),
+  });
+  if (!phones || (phones.state !== "stopped" && phones.state !== "allowed")) return null;
+  const box = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 10px", borderRadius: 10, fontSize: 14 };
+  if (phones.state === "allowed")
+    return <div className="bar-phones-strip is-allowed" role="status" style={{ ...box, border: "1.5px dashed #16a34a", background: "#f0fdf4", color: "#14532d" }}>
+      📱 {L(lang, "Phones allowed — the next phone that scans this table joins the tab.", "Téléphones autorisés — le prochain téléphone qui scanne cette table rejoint la note.")}</div>;
+  return (
+    <div className="bar-phones-strip" data-reason={phones.reason || ""} style={{ ...box, border: "1.5px dashed #64748b", background: "#f8fafc", color: "#1e293b" }}>
+      <span>📵 {phones.reason === "idle" ? L(lang, "The guest phone went idle", "Le téléphone client est resté inactif")
+        : L(lang, "Phone orders stopped for this table", "Commandes par téléphone arrêtées pour cette table")}</span>
+      <span style={{ marginLeft: "auto", display: "grid", justifyItems: "end", gap: 2 }}>
+        <button type="button" className="bar-allow-phones bar-cbtn" disabled={allow.isPending} style={{ minHeight: 36, whiteSpace: "normal" }} onClick={() => allow.mutate()}>
+          {allow.isPending ? "⏳" : allowPhonesWord(lang)}</button>
+        <small style={{ fontSize: 12, opacity: 0.85 }}>{phones.reason === "idle"
+          ? L(lang, "The same phone can also continue by itself.", "Le même téléphone peut aussi reprendre tout seul.")
+          : L(lang, "The next phone that scans this table joins its tab.", "Le prochain téléphone qui scanne cette table rejoint sa note.")}</small>
+      </span>
+      {err && <span role="alert" style={{ color: "#b91c1c", width: "100%" }}>{err}</span>}
+    </div>
+  );
+}
+
 function QrSheet({ lang, code, tables, business, branch, onClose }) {
   const [imgs, setImgs] = useState({});
   useEffect(() => {

@@ -46,9 +46,10 @@ import { OpenShiftModal, CloseShiftModal } from "../components/common/ShiftWidge
 import ShiftAgeWarning from "../components/bar/ShiftAgeWarning";   // shift open > 24 h (warning only)
 import OrdersPanel, { OrdersButton, isGuestRound, byText } from "../components/bar/OrdersPanel";
 import { useFinishedKit, FinishedButton, FinishedPanel } from "../components/bar/Finished";   // JOB 3 PHASE 2: Finished today   // JOB 3 PHASE 1: Orders + live badge + details
-import { GuestStrip, SelfOrderSetup } from "../components/bar/SelfOrder";   // JOB 3 PHASE 4a: QR self-order (staff side)
+import { GuestStrip, PhonesStrip, SelfOrderSetup } from "../components/bar/SelfOrder";   // JOB 3 PHASE 4a: QR self-order (staff side)
 import PaymentEventReceipt from "../components/common/PaymentEventReceipt";   // PRINT BILL: the existing receipt, NOT PAID
 import { PadBanner, PadsPanel } from "../components/bar/Pads";   // JOB 3 PHASE 4c: table pads
+import { useCategories, CategoryChips, productsIn } from "../components/bar/Categories";   // FIX LIST 2026-12-03 #4
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
 const errText = (lang, e) => {
@@ -175,7 +176,10 @@ export default function BarPage() {
   const [showCloseShift, setShowCloseShift] = useState(false);   // the shift-age warning → Close shift for this bar
   const shiftOpen = shiftQ.isSuccess ? !!(shiftQ.data && shiftQ.data.shift_id) : null;
   const needShift = shiftOpen === false || refusedNoShift === barId;   // cleared when a shift is opened here or a payment goes through
-  const shift = { need: needShift, open: () => setShowOpenShift(true) };
+  // F4 (FIX LIST 2026-12-03 #5) rides with `shift` (it reaches every Bill / Take payment already): a CASHIER-mode bar →
+  // only the cashier / owner / manager bill and take payment (pay.ok, from the floor); a waiter sends the tab to the cashier.
+  const sentOf = (id) => { const t = (F?.tables || []).map((x) => x.tab).concat(F?.named_tabs || []).find((x) => x && x.id === id); return (t && t.sent_to_cashier) || null; };
+  const shift = { need: needShift, open: () => setShowOpenShift(true), pay: { ok: F?.pay_ok !== false, cashier: F?.location?.cashier_mode === true, sentOf } };
   const act = useMutation({
     // (a tab's PAYMENT is not here: it is New Sale's POST /sales from the bill — BillView / POSPage embed.bill)
     mutationFn: async ({ kind, path, body }) => {
@@ -184,7 +188,9 @@ export default function BarPage() {
     },
     onSuccess: ({ kind }) => {
       setMsg({ ok: true, text: ({ open: L(lang, "Tab opened.", "Note ouverte."), close: L(lang, "Tab closed.", "Note fermée."), bill: L(lang, "Bill ready.", "Addition prête."),
-        pay: L(lang, "Tab paid.", "Note encaissée."), zone: L(lang, "Zone added.", "Zone ajoutée."), table: L(lang, "Table added.", "Table ajoutée.") })[kind] || "OK" });
+        pay: L(lang, "Tab paid.", "Note encaissée."), zone: L(lang, "Zone added.", "Zone ajoutée."), table: L(lang, "Table added.", "Table ajoutée."),
+        send: L(lang, "Sent to the cashier.", "Envoyée à la caisse."),
+        allow: L(lang, "Phones allowed — the next phone that scans this table joins its tab.", "Téléphones autorisés — le prochain téléphone qui scanne cette table rejoint sa note.") })[kind] || "OK" });
       refresh();
     },
     onError: (e) => {
@@ -350,8 +356,23 @@ export const serveFirstText = (lang, nos) => {
   return nos.length < 2 ? L(lang, `Serve round ${list} first`, `Servez d'abord la tournée ${list}`)
     : L(lang, `Serve rounds ${list} first`, `Servez d'abord les tournées ${list}`);
 };
+export const sendToCashierWord = (lang) => L(lang, "Send to cashier", "Envoyer à la caisse");
+export const sentToCashierText = (lang, s) => `📨 ${L(lang, "Sent to cashier", "Envoyée à la caisse")}${s && s.by_name ? ` · ${s.by_name}` : ""}`;
 export function TabActions({ lang, tab, busy, act, onBill, shift, waitingNos = null, onBlocked = null }) {
   if (!tab) return null;
+  // F4: a waiter at a CASHIER-mode bar never sees Bill / Take payment — "Send to cashier" (the server refuses them anyway)
+  const pay = (shift && shift.pay) || { ok: true, cashier: false, sentOf: () => null };
+  const sent = pay.sentOf ? pay.sentOf(tab.id) : null;
+  if (!pay.ok) {
+    if (tab.status !== "open") return <span className="bar-noshift bar-to-cashier" role="status">⏳ {L(lang, "Waiting for the cashier", "En attente du caissier")}</span>;
+    if (sent) return <span className="bar-noshift bar-sent-cashier" role="status">{sentToCashierText(lang, sent)}</span>;
+    const path = `/bar/tabs/${tab.id}/send-to-cashier`;
+    return <button type="button" className="bar-cmain bar-send-cashier" disabled={busy} onClick={() => act.mutate({ kind: "send", path })}>
+      {act.savingFor && act.savingFor((v) => v.kind === "send" && v.path === path) ? `⏳ ${savingText(lang)}` : `📨 ${sendToCashierWord(lang)}`}</button>;
+  }
+  const sentBadge = pay.cashier && sent && tab.status === "open" ? <span className="bar-approved bar-sent-cashier" role="status">{sentToCashierText(lang, sent)}</span> : null;
+  if (sentBadge) return <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>{sentBadge}<TabActions lang={lang} tab={tab} busy={busy} act={act}
+    onBill={onBill} shift={{ ...shift, pay: { ...pay, sentOf: () => null } }} waitingNos={waitingNos} onBlocked={onBlocked} /></span>;
   if (tab.status === "open" && waitingNos && waitingNos.length && onBlocked) {
     const hint = serveFirstText(lang, waitingNos);
     return <button type="button" className="bar-cbtn bar-bill-blocked" style={btn} data-blocked={waitingNos.join(",")} aria-label={`${L(lang, "Bill", "Addition")} — ${hint}`}
@@ -572,6 +593,11 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
     queryKey: ["bar-products", barId, term], enabled: showAll && term.length >= 2, staleTime: 30000,
     queryFn: () => api.get(`/products?search=${encodeURIComponent(term)}&location_id=${barId}`).then((r) => r.data?.data || r.data || []),
   });
+  // FIX LIST 2026-12-03 #4: "All items" browses by category (the shop's order) when nothing is typed
+  const cats = useCategories(showAll);
+  const [chip, setChip] = useState(null);
+  const listed = term.length >= 2 ? (found.data || []).slice(0, 12)
+    : chip ? productsIn((products || []).filter((p) => p.is_multipart !== true), cats.data, chip) : [];
   const reload = () => { qc.invalidateQueries({ queryKey: ["bar-tab", tabId] }); onChanged(); };
   const run = useMutation({
     mutationFn: async ({ path, body }) => {
@@ -631,9 +657,10 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
           <div style={{ display: "grid", gap: 8 }}>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L(lang, "Find a product (2 letters or more)", "Chercher un produit (2 lettres ou plus)")}
               style={{ padding: 10, borderRadius: 10, background: "#0f1f3f", color: "#f8fafc", border: "1px solid rgba(148,163,184,.4)" }} />
-            {term.length >= 2 && (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {(found.data || []).slice(0, 12).map((p) => {
+            {term.length < 2 && <CategoryChips lang={lang} cats={cats.data} products={(products || []).filter((p) => p.is_multipart !== true)} value={chip} onChange={setChip} />}
+            {(term.length >= 2 || chip) && (
+              <div className="bar-found" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {listed.map((p) => {
                   const done = !!kit && kit.isFinished(p.id);
                   return (
                     <span key={p.id} style={{ display: "inline-flex", alignItems: "center" }}>
@@ -646,7 +673,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
                     </span>
                   );
                 })}
-                {found.data && !found.data.length && <span style={{ fontSize: 13, opacity: 0.6 }}>{L(lang, "No product found.", "Aucun produit trouvé.")}</span>}
+                {term.length >= 2 && found.data && !found.data.length && <span style={{ fontSize: 13, opacity: 0.6 }}>{L(lang, "No product found.", "Aucun produit trouvé.")}</span>}
               </div>
             )}
           </div>
@@ -664,6 +691,7 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
         <div className="bar-card-body">
           {note && <div role="status" style={{ fontSize: 14, color: note.ok ? "#15803d" : "#b91c1c" }}>{note.text}</div>}
           {table && table.guest && <GuestStrip lang={lang} guest={table.guest} onEnded={onChanged} />}
+          {table && !table.guest && table.phones && <PhonesStrip lang={lang} tableId={table.id} phones={table.phones} onDone={onChanged} />}
           {!tabId && table && (
             <>
               {/* FIX LIST #4: a guest phone holds the table but nothing was accepted yet → "No tab yet", not "free" */}

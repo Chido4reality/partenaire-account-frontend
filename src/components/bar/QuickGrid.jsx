@@ -72,7 +72,7 @@ export default function QuickGrid({ lang, barId, products, busy, onTap, priceTex
                   aria-label={`${pinned.has(p.id) ? L(lang, "Pinned: ", "Épinglé : ") : ""}${name} · ${priceText(p)}${done ? ` · ${finishedWord(lang)}` : ""}`}>
                   <ProductPicture p={p} photos={!!(q.data && q.data.photos)} />
                   <span className="bar-box-text">
-                    <span className={`bar-box-name${String(name).length > 22 ? " is-long" : ""}`}>{pinned.has(p.id) && <span className="bar-box-pin" aria-hidden="true">📌</span>}{name}</span>{/* BAR FIT: a long name gets a smaller font */}
+                    <span className={`bar-box-name${String(name).length > 30 ? " is-long is-xlong" : String(name).length > 22 ? " is-long" : ""}`}>{pinned.has(p.id) && <span className="bar-box-pin" aria-hidden="true">📌</span>}{name}</span>{/* BAR FIT: a long name gets a smaller font */}
                     {done ? <span className="bar-box-fin">{finishedWord(lang)}</span> : <span className="bar-box-price">{priceText(p)}</span>}
                   </span>
                 </button>

@@ -70,8 +70,14 @@ select.bar-select option{background:#0f1f3f;color:#f8fafc}
 .bar-box-name{font-family:var(--font-display);font-weight:800;font-size:var(--name);line-height:1.15;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:break-word;word-break:break-word}
 .bar-box-name.is-long{font-size:calc(var(--name) * .84)}
+.bar-box-name.is-xlong{font-size:calc(var(--name) * .74)}   /* FIX LIST 2026-12-03 #2: > 30 characters still whole in 2 lines on a phone */
 .bar-box-price{flex:none;align-self:flex-start;max-width:100%;font-weight:800;font-size:var(--price);padding:2px 7px;border-radius:9px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);white-space:nowrap}
 .bar-empty{grid-column:1/-1;opacity:.7;padding:20px 0}
+/* FIX LIST 2026-12-03: "All items" on a table — category chips (the shop's order); the product buttons wrap their names */
+.bar-cat-chips{display:flex;gap:6px;flex-wrap:wrap}
+.bar-cat-chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid rgba(148,163,184,.5);background:transparent;color:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.bar-cat-chip.is-on{background:var(--bar-amber);border-color:var(--bar-amber);color:var(--on-brand,#152B52)}
+.bar-found button{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
 @media (min-width:600px){.bar-box{--pic:42px;--name:16px;--price:13px;gap:10px;padding:12px}.bar-box-text{padding-left:10px}.bar-box-price{padding:3px 9px}}
 @media (min-width:900px){
   .bar-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -153,6 +159,15 @@ select.bar-select option{background:#0f1f3f;color:#f8fafc}
      "TXN Test…", "Brake Pa…" were covered) */
   .bar-screen .bar-box-more{width:40px;height:40px;min-width:40px;top:0;right:0;border:none;background:radial-gradient(circle,rgba(15,23,42,.55) 0 11px,rgba(255,255,255,.45) 11px 12px,transparent 12.5px)}
   .bar-screen .bar-box-name{padding-right:22px}
+  /* FIX LIST 2026-12-03 #2: on a phone the NAME gets the box's whole width, on top (2 lines, never "Bière blonde…" /
+     "LG2…"); the picture and the price share the line under it. Beside the picture the name had ~70 px at 360 px. */
+  .bar-screen .bar-box{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"name name" "pic price";align-items:center;row-gap:6px;column-gap:8px;
+    --pic:26px;min-height:0;align-content:start}
+  .bar-screen .bar-box-text{display:contents}
+  .bar-screen .bar-box-name{grid-area:name;align-self:start}
+  .bar-screen .bar-box-name.is-xlong{-webkit-line-clamp:3}   /* > 30 characters (e.g. "LG2 Pneu tubeless renforcé 195/65 R15"): a 3rd line, never cut */
+  .bar-screen .bar-box-pic{grid-area:pic}
+  .bar-screen .bar-box-price,.bar-screen .bar-box-fin{grid-area:price;justify-self:start;align-self:center}
   /* the header on a phone = TWO lines (Peter 2026-12-02): 1) the branch in full ("Bonaberı" was cut), 2) Orders · Finished ·
      Tabs · Set up, each an icon over a short word. 16 px in the select = no iOS zoom on focus. */
   .bar-top{flex-wrap:wrap;row-gap:8px}
