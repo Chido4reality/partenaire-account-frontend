@@ -80,6 +80,7 @@ export default function NavDrawer({
   restockPending,
   expiryLowPending,   // Check Expiry/Low — the same count the desktop sidebar shows
   messagesUnread,     // SUPPORT MESSAGING — unread messages from Équipe Stenamo (owner)
+  goodsBufferPending, // Goods Buffer — lines waiting + returns waiting for me (same as the sidebar)
   onLogout,
 }) {
   const { lang } = useLangStore();
@@ -251,6 +252,8 @@ export default function NavDrawer({
                           ? expiryLowPending
                           : item.badge === "messages" && messagesUnread > 0
                           ? messagesUnread
+                          : item.badge === "goodsBuffer" && goodsBufferPending > 0
+                          ? goodsBufferPending
                           : undefined
                       }
                       onTap={handleNav}

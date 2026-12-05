@@ -27,6 +27,7 @@ import { openWhatsApp } from "../utils/whatsapp";
 import ExpiryFields, { TrackExpiryToggle, expiryMissing } from "../components/common/ExpiryFields"; // EXPIRY-TRACKING
 import useExpiryFeature from "../hooks/useExpiryFeature";
 import { priceOrderText } from "../utils/priceRules"; // PRICE ORDER (server = src/lib/priceRules.js)
+import { useOfflineCachedQuery } from "../utils/offlineQuery"; // INCOMING RETURNS: org settings, same key + shape as TransfersPage
 
 const genLocalId = () => {
   try { return crypto.randomUUID(); } catch { return `gb-${Date.now()}-${Math.floor(Math.random() * 1e6)}`; }
@@ -932,7 +933,42 @@ function BufferStockTab({ en, lang, fmt, access, locList }) {
   const reserved = useReservedAt(buf?.id);
   const d = stockQ.data || {};
   const items = (d.items || []).filter(it => num(it.quantity) > 0);
-  const incoming = incomingQ.data || [];
+
+  // INCOMING RETURNS (Peter 2026-12-04). Who may receive into the buffer = the owner and
+  // buffer_access holders (the server's rule; can_release is that same hasBufferAccess). The
+  // server's own incoming list says WHICH returns this person may count right now (in transit, or
+  // held lines sent back for a recount) — the button follows it, never a guess made here.
+  const user = useAuthStore(s => s.user);
+  const qc = useQueryClient();
+  const isOwner = user?.role === "owner";
+  const canReceive = !!access?.can_release;
+  const receivableQ = useQuery({
+    queryKey: ["goods-buffer-receivable", buf?.id],
+    queryFn: () => api.get("/transfers/incoming").then(toArr),
+    enabled: !!buf?.id && canReceive,
+    refetchInterval: 30000,
+  });
+  const receivable = (receivableQ.data || []).filter(t => t.to_location === buf?.id);
+  const receivableIds = new Set(receivable.map(t => t.id));
+  // Second-person rule, mirrored from confirm-receipt: a non-owner who SENT the return may not
+  // receive it while the org requires a second person (the owner is always exempt).
+  const { data: settingsData } = useOfflineCachedQuery({
+    queryKey: ["org-settings"], queryFn: () => api.get("/settings").then(r => r.data), staleTime: 60000,
+  });
+  const requireSecond = settingsData?.data?.transfer_require_second_person !== false;
+  const sentByMe = (t) => !isOwner && requireSecond && !!t.dispatched_by && t.dispatched_by === user?.id;
+  // Held lines sent back for a RECOUNT are "completed" transfers — not in the pending/in-transit
+  // list above, so they are added from the receivable list.
+  const listed = incomingQ.data || [];
+  const recounts = receivable.filter(t => t.recount && !listed.some(x => x.id === t.id));
+  const incoming = [...listed, ...recounts];
+  const [cancelFor, setCancelFor] = useState(null);
+  const afterReturnChange = () => {
+    qc.invalidateQueries({ queryKey: ["transfers", "to-buffer"] });
+    qc.invalidateQueries({ queryKey: ["goods-buffer-receivable"] });
+    qc.invalidateQueries({ queryKey: ["goods-buffer-returns-count"] });
+    qc.invalidateQueries({ queryKey: ["transfers-incoming"] });
+  };
   const nearest = (it) => (it.expiry || []).filter(e => e.expiry_date).sort((a, b) => String(a.expiry_date).localeCompare(String(b.expiry_date)))[0] || null;
   const fromName = (tr) => transferEndLabel(tr, "from", locList, lang) || (en ? "External" : "Externe"); // WAREHOUSE MODE: names a hidden shop too
   const STATUS = { pending: en ? "Waiting to be sent" : "En attente d'envoi", in_transit: en ? "On its way" : "En route" };
@@ -983,15 +1019,109 @@ function BufferStockTab({ en, lang, fmt, access, locList }) {
         <div style={{ padding: 14, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>{en ? "No returns on the way." : "Aucun retour en route."}</div>
       ) : (
         <div className="card" style={{ padding: 0 }}>
-          {incoming.map((t, i) => (
-            <button key={t.id} onClick={() => navigate(`/transfers?tr=${t.id}`)}
-              style={{ display: "flex", width: "100%", justifyContent: "space-between", gap: 8, padding: "10px 13px", border: "none", borderTop: i === 0 ? "none" : "1px solid var(--border)", background: "transparent", color: "inherit", cursor: "pointer", textAlign: "left", font: "inherit" }}>
-              <span><strong>{t.transfer_number}</strong> · {en ? "from" : "de"} {fromName(t)}</span>
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{STATUS[t.status] || t.status}</span>
-            </button>
-          ))}
+          {incoming.map((t, i) => {
+            const mine = sentByMe(t);
+            const canCount = !mine && receivableIds.has(t.id);
+            const canCancel = isOwner && t.status === "in_transit" && !!t.return_of_transfer_id;
+            return (
+              <div key={t.id} data-return-row={t.transfer_number}
+                style={{ padding: "10px 13px", borderTop: i === 0 ? "none" : "1px solid var(--border)" }}>
+                <button onClick={() => navigate(`/transfers?tr=${t.id}`)}
+                  style={{ display: "flex", width: "100%", justifyContent: "space-between", gap: 8, padding: 0, border: "none", background: "transparent", color: "inherit", cursor: "pointer", textAlign: "left", font: "inherit" }}>
+                  <span><strong>{t.transfer_number}</strong> · {en ? "from" : "de"} {fromName(t)}</span>
+                  <span style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                    {t.recount ? (en ? "To recount" : "À recompter") : (STATUS[t.status] || t.status)}
+                  </span>
+                </button>
+                {mine && (
+                  <div data-return-sent-by-me style={{ fontSize: 12.5, color: "#fbbf24", marginTop: 6 }}>
+                    {en ? `Sent by ${t.dispatched_by_name || user?.full_name || "you"} — another manager must receive it`
+                        : `Envoyé par ${t.dispatched_by_name || user?.full_name || "vous"} — un autre responsable doit réceptionner`}
+                  </div>
+                )}
+                {(canCount || canCancel) && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                    {canCount && (
+                      <button data-return-count className="btn btn-primary btn-sm" style={{ flex: "1 1 160px" }}
+                        onClick={() => navigate(`/transfers?count=${t.id}`)}>
+                        📦 {t.recount ? (en ? "Recount" : "Recompter") : (en ? "Count & receive" : "Compter & réceptionner")}
+                      </button>
+                    )}
+                    {canCancel && (
+                      <button data-return-cancel className="btn btn-secondary btn-sm" style={{ flex: "1 1 140px", color: "#f87171" }}
+                        onClick={() => setCancelFor(t)}>
+                        {en ? "Cancel return" : "Annuler le retour"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
+      {cancelFor && (
+        <CancelReturnModal t={cancelFor} en={en} fromLabel={fromName(cancelFor)}
+          onClose={() => setCancelFor(null)}
+          onDone={() => { setCancelFor(null); afterReturnChange(); }} />
+      )}
+    </div>
+  );
+}
+
+// ── INCOMING RETURNS: owner cancels a return stuck in transit ───
+// Reason (≥ 5 characters, the server's rule) → a confirm step that says what happens: the
+// status changes, NO stock moves (the source was never debited), so the goods are counted
+// nowhere until a stock adjustment puts them where they really are. Logged by the server.
+const CANCEL_MIN = 5;
+export function CancelReturnModal({ t, en, fromLabel, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [step, setStep] = useState(1); // 1 = reason, 2 = confirm
+  const r = reason.trim();
+  const mut = useMutation({
+    mutationFn: () => api.patch(`/transfers/${t.id}/cancel`, { reason: r }).then(x => x.data),
+    onSuccess: () => { toast.success(en ? "Return cancelled" : "Retour annulé"); onDone(); },
+    onError: (e) => { toast.error(errMsg(e, en)); setStep(1); },
+  });
+  return (
+    <div className="modal-overlay" onClick={mut.isPending ? undefined : onClose}>
+      <div className="modal" data-cancel-return-modal onClick={e => e.stopPropagation()}>
+        <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>
+          {en ? `Cancel return ${t.transfer_number}` : `Annuler le retour ${t.transfer_number}`}
+        </div>
+        {step === 1 ? (<>
+          <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 12 }}>
+            {en ? `This return from ${fromLabel} is still on its way. Say why you are cancelling it.`
+                : `Ce retour de ${fromLabel} est toujours en route. Indiquez pourquoi vous l'annulez.`}
+          </div>
+          <div className="form-group">
+            <label className="label">{en ? "Reason (required)" : "Raison (obligatoire)"}</label>
+            <input className="input" data-cancel-reason value={reason} onChange={e => setReason(e.target.value)} autoFocus
+              placeholder={en ? "e.g. the goods never left the shop" : "ex. la marchandise n'a jamais quitté la boutique"} />
+            <div style={{ fontSize: 11.5, marginTop: 4, color: r.length >= CANCEL_MIN ? "var(--text-muted)" : "#fbbf24" }}>
+              {en ? `At least ${CANCEL_MIN} characters (${r.length}/${CANCEL_MIN})` : `Au moins ${CANCEL_MIN} caractères (${r.length}/${CANCEL_MIN})`}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>{en ? "Back" : "Retour"}</button>
+            <button className="btn btn-primary" data-cancel-next style={{ flex: 2 }} disabled={r.length < CANCEL_MIN} onClick={() => setStep(2)}>
+              {en ? "Continue" : "Continuer"}
+            </button>
+          </div>
+        </>) : (<>
+          <div data-cancel-confirm style={{ fontSize: 13, color: "var(--text-secondary)", margin: "6px 0 12px", lineHeight: 1.45 }}>
+            {en ? <>Cancel this return? <strong>No stock will move.</strong> The goods were never taken out of {fromLabel}, so after this they are counted nowhere. If they really are somewhere, correct it with a stock adjustment there.</>
+                : <>Annuler ce retour ? <strong>Aucun stock ne bougera.</strong> La marchandise n'a jamais été retirée de {fromLabel} ; après ceci, elle n'est comptée nulle part. Si elle est réellement quelque part, corrigez avec un ajustement de stock à cet endroit.</>}
+            <div style={{ marginTop: 8, fontSize: 12.5 }}>{en ? "Reason:" : "Raison :"} « {r} »</div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-secondary" style={{ flex: 1 }} disabled={mut.isPending} onClick={() => setStep(1)}>{en ? "Back" : "Retour"}</button>
+            <button className="btn btn-primary" data-cancel-yes style={{ flex: 2, background: "#dc2626", borderColor: "#dc2626" }} disabled={mut.isPending} onClick={() => mut.mutate()}>
+              {mut.isPending ? "…" : (en ? "Yes, cancel the return" : "Oui, annuler le retour")}
+            </button>
+          </div>
+        </>)}
+      </div>
     </div>
   );
 }
