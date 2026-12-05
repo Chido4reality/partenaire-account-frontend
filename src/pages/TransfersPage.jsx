@@ -116,10 +116,12 @@ export default function TransfersPage() {
   const requireSecond = settingsData?.data?.transfer_require_second_person !== false;
   const [adjustFor, setAdjustFor] = useState(null); // the incoming transfer being COUNTED (F-C)
   const [reveal, setReveal] = useState(null);       // F-C: { comparison, variance_lines } — shown AFTER the count
-  const { data: incomingData } = useOfflineCachedQuery({
+  const { data: incomingData, isFetching: incomingFetching } = useOfflineCachedQuery({
     queryKey: ["transfers-incoming"],
     queryFn: () => api.get("/transfers/incoming").then(r => r.data),
-    enabled: confirmFlow, refetchInterval: 30000,
+    // INCOMING RETURNS: a ?count= link (Goods Buffer "Count & receive") loads the list even when
+    // the org's receipt confirmation is off — a return already on its way must still be receivable.
+    enabled: confirmFlow || !!searchParams.get("count"), refetchInterval: 30000,
   });
   const incoming = incomingData?.data || [];
 
@@ -134,14 +136,18 @@ export default function TransfersPage() {
       .catch(() => setQueuedMismatch([]));
   }), []);
   // ?count=<transferId> — "Recount" from the sync list lands here: reopen the blind count.
+  // INCOMING RETURNS: also "Count & receive" on the Goods Buffer screen. Wait for the incoming list
+  // to LOAD (not merely be non-empty); a transfer that is no longer waiting says so, not nothing.
   useEffect(() => {
     const id = searchParams.get("count");
-    if (!id || !incoming.length) return;
+    if (!id || incomingData === undefined) return;
     const tr = incoming.find(t => t.id === id);
+    if (!tr && incomingFetching) return; // a cached list from an earlier visit: wait for the fresh one
     if (tr) setAdjustFor(tr);
+    else toast(lang === "en" ? "That transfer is no longer waiting here." : "Ce transfert n'attend plus ici.");
     searchParams.delete("count"); setSearchParams(searchParams, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, incoming]);
+  }, [searchParams, incoming, incomingFetching]);
   const recountQueued = async ({ row, om }) => {
     await discard(row.id);
     const tr = incoming.find(t => t.id === om.transferId);
@@ -359,6 +365,13 @@ export default function TransfersPage() {
   // count with code owner_mismatch_confirm BEFORE writing anything; this holds the
   // request so "Continue anyway" can resend it with the confirmation.
   const [ownerPrompt, setOwnerPrompt] = useState(null); // { kind: 'confirm'|'recount', id, lines }
+  // INCOMING RETURNS (Peter 2026-12-04): a return counted here may have come from the Goods Buffer
+  // screen (?count=) — its menu badge and "Retours en route" list must drop it now, not on the 60 s poll.
+  const invalidateBufferReturns = () => {
+    qc.invalidateQueries({ queryKey: ["goods-buffer-returns-count"] });
+    qc.invalidateQueries({ queryKey: ["goods-buffer-receivable"] });
+    qc.invalidateQueries({ queryKey: ["goods-buffer-stock"] });
+  };
   const confirmMutation = useMutation({
     // transfer_number rides along (the server ignores it) so a count that ends up in
     // the offline queue can be labelled "Receipt TRF-…" there, not by a raw path.
@@ -388,6 +401,7 @@ export default function TransfersPage() {
         : (lang === "en" ? "Receipt confirmed — stock added" : "Réception confirmée — stock ajouté"));
       setAdjustFor(null);
       qc.invalidateQueries(["transfers"]); qc.invalidateQueries(["transfers-incoming"]); qc.invalidateQueries(["stock"]); qc.invalidateQueries(["stock-check-summary"]); qc.invalidateQueries(["transfer-receive-summary"]);
+      invalidateBufferReturns(); // INCOMING RETURNS: the Goods Buffer badge + its list
     },
     // MP-TRANSFER-APPROVAL-IN-TRANSIT: surface the server's bilingual reason clearly
     // (e.g. cannot_confirm_own_dispatch / not_your_destination) — never a raw 4xx.
@@ -409,6 +423,7 @@ export default function TransfersPage() {
       else toast.success(lang === "en" ? "Recount saved" : "Recomptage enregistré");
       setAdjustFor(null);
       qc.invalidateQueries(["transfers"]); qc.invalidateQueries(["transfers-incoming"]); qc.invalidateQueries(["stock"]);
+      invalidateBufferReturns(); // INCOMING RETURNS: the Goods Buffer badge + its list
     },
     onError: (err, vars) => {
       const d = err.response?.data || {};

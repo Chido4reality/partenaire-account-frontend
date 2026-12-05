@@ -1196,7 +1196,17 @@ export default function Layout() {
     retry: 1,
     onError: () => {}
   });
-  const goodsBufferPending = bufferCount || 0;
+  // INCOMING RETURNS (Peter 2026-12-04): returns waiting to be received into the Goods Buffer by
+  // ME (the server answers 0 to anyone who may not receive there). Added to the same menu badge:
+  // "something is waiting at the Goods Buffer". The page invalidates this key after a receipt/cancel.
+  const { data: bufferReturns } = useQuery({
+    queryKey: ["goods-buffer-returns-count"],
+    queryFn: () => api.get("/transfers/incoming-returns").then(r => Number(r.data?.data?.count) || 0),
+    refetchInterval: 60000,
+    retry: 1,
+    onError: () => {}
+  });
+  const goodsBufferPending = (bufferCount || 0) + (bufferReturns || 0);
 
   // EXPIRY-TRACKING — "Check Expiry/Low" badge: distinct product+location pairs that
   // are expired / ≤30 days (estimate) or low stock, each counted once (computed
@@ -1671,6 +1681,7 @@ export default function Layout() {
           restockPending={restockPending}
           expiryLowPending={expiryLowPending}
           messagesUnread={messagesUnread}
+          goodsBufferPending={goodsBufferPending}
           onLogout={handleLogout}
         />
         <motion.div
