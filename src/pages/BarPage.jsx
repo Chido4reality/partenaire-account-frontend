@@ -339,7 +339,8 @@ export default function BarPage() {
           <TableSide key={`${barId}:${tabId || v.tableId || v.tabId}`} lang={lang} barId={barId} userId={userId} tabId={tabId}
             table={selTable} title={title} products={tabProducts.data || []} fmt={fmt} showAll={showAll} setShowAll={setShowAll}
             canServe={canServe} isOnline={isOnline} busy={busy} act={actL} onBill={openBill} shift={shift} onChanged={refresh}
-            onWrongBranch={goHome} kit={kit} full={tabFull} onFull={setTabFull} />
+            onWrongBranch={goHome} kit={kit} full={tabFull} onFull={setTabFull}
+            ageWarn={<ShiftAgeWarning lang={lang} shift={shiftQ.data} onOpen={() => setShowCloseShift(true)} slim />} />
         </div>
       )}
       {/* FIX LIST 2026-12-05 #2: only when it is TRUE and USEFUL — no shift open here (known, not still loading) AND this
@@ -581,7 +582,7 @@ export function CounterTabsPanel({ lang, barId, named, busy, act, onBill, shift,
 // draft can never become a second round; any edit to the draft takes a new key). Prices are the
 // server's. Serve: the WHOLE round, only for a person the owner allowed (can_serve). Cancel: only
 // while the round is still waiting. Online only, like every tab action.
-export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch, kit = null, full = false, onFull = null }) {
+export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch, kit = null, full = false, onFull = null, ageWarn = null }) {
   const qc = useQueryClient();
   // FIX LIST 2026-12-05 #1: leaving this card (another table, Home, a branch) always gives the header back
   useEffect(() => () => { if (onFull) onFull(false); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -706,6 +707,8 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
             <span aria-hidden="true">{full ? "⤡" : "⤢"}</span> {full ? L(lang, "Reduce", "Réduire") : L(lang, "Expand", "Agrandir")}</button>}
         </div>
         <div className="bar-card-body">
+          {/* FIX LIST 2026-12-07 #2: expanded → the shift-age warning as ONE slim line inside the card (the full-width one is hidden) */}
+          {full && ageWarn}
           {note && <div role="status" style={{ fontSize: 14, color: note.ok ? "#15803d" : "#b91c1c" }}>{note.text}</div>}
           {table && table.guest && <GuestStrip lang={lang} guest={table.guest} onEnded={onChanged} />}
           {table && !table.guest && table.phones && <PhonesStrip lang={lang} tableId={table.id} phones={table.phones} onDone={onChanged} />}

@@ -29,6 +29,14 @@ export const FIX_TEETH = {
   6: [{ file: RP, from: `{(lang === "en" && g.product_name_en) || g.product_name}`, to: `{g.product_name}` }],
   7: [{ file: RP, from: `{(lang === "en" && ri.name_en) || ri.name || ri.product_id}`, to: `{ri.name || ri.product_id}` }],
   8: [{ file: /src\/index\.css$/, from: `select,textarea{font-size:16px !important}`, to: `select,textarea{}` }],
+  // FIX LIST 2026-12-07
+  9: [{ file: /src\/index\.css$/, from: `.table.rep-fit{min-width:0 !important}`, to: `.table.rep-fit{}` }],                      // → E5 Top Products / Daily Sales RED
+  10: [{ file: /src\/index\.css$/, from: `.table.rep-fit td.rep-num{white-space:nowrap;overflow-wrap:normal}`, to: `.table.rep-fit td.rep-num{}` }],   // → E5 cell cut RED
+  // the header fix is TWO safeguards (the buttons wrap + the header wraps on a phone) — either alone keeps the page from scrolling, so the tooth removes both
+  11: [{ file: RP, from: `<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>`, to: `<div style={{ display: "flex", gap: 8 }}>` },
+    { file: /src\/index\.css$/, from: `.page-header{flex-wrap:wrap;gap:10px}`, to: `` }],   // → E5 Daily Summary page scroll RED
+  12: [{ file: /src\/components\/bar\/barTheme\.js$/, from: `.bar-screen.is-tab-full>.shift-age-warning{display:none !important}`, to: `` }],   // → E6 RED (two copies)
+  13: [{ file: /src\/pages\/BarPage\.jsx$/, from: `{full && ageWarn}`, to: `{false && ageWarn}` }],   // → E6 RED (no slim line)
 };
 const appDir = (t) => resolve(os.tmpdir(), t ? `bar-fit-app-f1205-${t}` : (process.env.FIX_APP || "bar-fit-app"));
 if (process.argv[1] && process.argv[1].split(String.fromCharCode(92)).join("/").endsWith("scripts/bar-fit/fix1205.mjs") && process.env.FIX_BUILD) {
@@ -106,12 +114,19 @@ function answer(m, p, q, body, st) {
   if (p === "/bar/tabs/tt1") return ok({ id: "tt1", status: "open", location_id: BON, table_id: "t1", name: null, pa_sales: null, pa_bar_tables: { label: "T1" }, figures: FIG, approval: null,
     bill_lines: [{ product_id: "p1", quantity: 2, unit_price: 1000, name: "Bière blonde", name_en: "Blonde beer" }],
     rounds: [{ id: "r1", round_no: 1, status: "served", version: 1, total: 2000, pa_bar_round_items: [{ product_id: "p1", quantity: 2, unit_price: 1000, pa_products: { name: "Bière blonde", name_en: "Blonde beer" } }] }] });
-  if (p === "/shifts/current") return ok(st.noShift ? null : { shift_id: "sh1", location_id: BON, opened_at: now, status: "open" });
+  if (p === "/shifts/current") return ok(st.noShift ? null : { shift_id: "sh1", location_id: BON, opened_at: st.oldShift ? new Date(Date.now() - 50 * 3600e3).toISOString() : now, status: "open" });
+  if (/^\/shifts\/[^/]+\/categorized$/.test(p)) {   // the Close shift modal's breakdown (the real route's buckets, all empty)
+    const b = () => ({ total: 0, count: 0, transactions: [] });
+    return ok({ sales_cash: b(), debt_collection: b(), exchange_in: b(), refunds: b(), void_refunds: b(), exchange_out: b(), expenses: b(), voided_collections: b() });
+  }
+  if (p === "/reports/daily") return ok([{ sale_date: today, sale_count: 12, gross_sales: 125400, total_refunds: 2500, total_cost: 61200, gross_profit: 61700, total_expenditure: 5000, net_profit: 56700, profit_margin_pct: 45.2, cash_collected: 118900 }]);
+  if (p === "/reports/debts") return ok([{ id: "c1", name: "Restaurant Le Grand Palmier de Bonaberi", phone: "699000111", customer_type: "business", total_debt: 1250000, open_invoices: 3, earliest_due: today }]);
   if (p === "/sales/tickets/summary") return ok({ mode: st.cashier ? "cashier" : "direct", open_count: 0 });
   if (p === "/reports/daily-product-sales" || p === "/reports/top-products") return ok(AGG);
   if (p === "/reports/sales-detail") return { success: true, data: [SALE], totals: { sale_count: 1, net_sales: 5500, refunded_total: 0, debt_collected: 0, refund_credits: 0 }, pagination: { page: 1, page_size: 100, total: 1, returned: 1, pages: 1 } };   // the real endpoint's shape
   if (p === "/reports/daily-ledger") return ok(LEDGER);
-  if (p === "/returns") return { success: true, data: [], stats: { count: 0, total_refunded: 0, avg_value: 0, top_reason: null } };
+  if (p === "/returns") return { success: true, data: [{ id: "rt1", return_ref: "RET-20261205-0001", sale_number: SALE.sale_number, created_at: now, return_type: "refund", reason: "Bouteille cassée à la livraison",
+    refund_amount: 2500, processed_by_name: "Ada Test", items_returned: [{ product_id: "p2", name: "Brochettes de bœuf", qty: 1, unit_price: 2500 }] }], stats: { count: 1, total_refunded: 2500, avg_value: 2500, top_reason: "Bouteille cassée" } };
   return ok([]);
 }
 
@@ -274,6 +289,75 @@ try {
     const small = all.filter((x) => x.fs < 16);
     if (phone) check(`${tag} ${all.length} fields on 4 screens, every one ≥ 16 px (no Safari zoom)`, all.length >= 4 && !small.length, JSON.stringify(small.length ? small : { count: all.length }));
     else check(`${tag} desktop: the phone rule does not apply (at least one field keeps its own < 16 px size)`, small.length > 0, JSON.stringify({ count: all.length }));
+  } else if (CASE === "E5") {
+    // FIX LIST 2026-12-07 #1: every Reports tab at phone width — the page never scrolls sideways; a table of ≤ 5 columns FITS its
+    // box (Top Products' "1 pce" was cut at the box edge); a wider one may scroll, but only INSIDE its own box; no cell cut.
+    const { ctx, page, errs } = await session({ role: "owner" }, "/reports");
+    const TABS = [["Daily Summary", "Résumé journalier"], ["Sales Detail", "Détail des ventes"], ["Daily Sales", "Ventes du jour"], ["Daily Ledger", "Livre de caisse"],
+      ["Top Products", "Meilleurs produits"], ["Debt Report", "Rapport crédits"], ["Returns", "Retours"]];
+    let seen = 0;
+    for (const [en, frl] of TABS) {
+      await page.locator("button", { hasText: fr ? frl : en }).first().click({ timeout: 60000 }); await page.waitForTimeout(1000);
+      const m = await page.evaluate(() => {
+        const vw = document.documentElement.clientWidth;
+        const page = document.documentElement.scrollWidth <= vw + 1 && [...document.querySelectorAll("main")].every((x) => x.scrollWidth <= x.clientWidth + 1);
+        // what sticks out past the window (outside any box that scrolls by itself) — named in the failure
+        const scrolls = (e) => { for (let p = e.parentElement; p && p.tagName !== "MAIN"; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+        const out = page ? [] : [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > vw + 1 && !scrolls(e))
+          .filter((e, _, a) => !a.some((o) => o !== e && o.contains(e))).slice(0, 4)
+          .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).slice(0, 30)} w${Math.round(e.getBoundingClientRect().width)} "${e.textContent.trim().slice(0, 40)}"`);
+        const tables = [...document.querySelectorAll("main table")].filter((t) => t.getBoundingClientRect().width > 0).map((t) => {
+          const cols = (t.querySelector("tr") || { children: [] }).children.length, box = t.parentElement, bs = getComputedStyle(box);
+          const cut = [...t.querySelectorAll("td,th")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent.trim().slice(0, 24));
+          // a number and its unit on ONE line ("2 pce", "2 000 FCFA" — never "2" / "pce")
+          for (const c of t.querySelectorAll("td.rep-num")) { const rg = document.createRange(); rg.selectNodeContents(c);
+            const tops = new Set([...rg.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))); if (tops.size > 1) cut.push(`split: ${c.textContent.trim().slice(0, 24)}`); }
+          return { cols, fits: t.scrollWidth <= box.clientWidth + 1, inside: /(auto|scroll)/.test(bs.overflowX) && box.getBoundingClientRect().right <= vw + 1, cut, w: Math.round(t.scrollWidth), box: box.clientWidth };
+        });
+        return { page, tables, out };
+      });
+      seen += m.tables.length;
+      await shot(page, `${tag} ${en.replace(/\s+/g, "-")}`);
+      const bad = m.tables.filter((t) => (t.cols <= 5 ? !t.fits : !(t.fits || t.inside)) || t.cut.length);
+      check(`${tag} ${fr ? frl : en}: no sideways page scroll; ${m.tables.length} table(s) — ≤ 5 columns fit, wider scroll inside their box only, no cell cut`,
+        m.page && !bad.length, JSON.stringify({ page: m.page, out: m.out, bad }));
+    }
+    check(`${tag} the tabs really had tables to measure (Daily Summary, Daily Sales, Top Products, Debts, Returns)`, seen >= 5, `tables seen ${seen}`);
+    check(`${tag} no page error`, !errs.length, errs.join(" | "));
+    await ctx.close();
+  } else if (CASE === "E6") {
+    // FIX LIST 2026-12-07 #2: expanded tab card + a shift open > 24 h → the "Shift open since … — close it ›" warning is never half-cut
+    const { ctx, page, errs } = await session({ role: "owner", oldShift: true });
+    await openT1(page);
+    // every copy of the warning: shown? whole (inside the window, not covered, nothing clipped)? inside the card?
+    const geo = () => page.evaluate(() => [...document.querySelectorAll(".shift-age-warning")].map((w) => {
+      const r = w.getBoundingClientRect(), cs = getComputedStyle(w);
+      if (cs.display === "none" || r.height === 0) return { shown: false };
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + 2), bot = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2);
+      let clipped = false; for (let p = w.parentElement; p; p = p.parentElement) { const pr = p.getBoundingClientRect(), o = getComputedStyle(p).overflow; if (o !== "visible" && (r.top < pr.top - 1 || r.bottom > pr.bottom + 1)) clipped = true; }
+      return { shown: true, inCard: !!w.closest(".bar-side-card"), slim: w.classList.contains("is-slim"), top: Math.round(r.top), h: Math.round(r.height),
+        text: w.textContent.trim(), whole: r.top >= 0 && r.bottom <= innerHeight && !!top && !!bot && w.contains(top) && w.contains(bot) && !clipped };
+    }).filter((x) => x.shown));
+    const before = await geo();
+    check(`${tag} precondition: ONE full-width shift-age warning, whole, before Expand`, before.length === 1 && before[0].whole && !before[0].inCard, JSON.stringify(before));
+    await page.locator(".bar-side-card .bar-full-btn").click(); await page.waitForTimeout(400);
+    const full = await geo(); await shot(page, `${tag} expanded`);
+    check(`${tag} expanded: the full-width warning hidden; ONE slim line inside the card, shown whole ("${fr ? "Shift ouvert depuis" : "Shift open since"} … ›")`,
+      full.length === 1 && full[0].inCard && full[0].slim && full[0].whole && full[0].h <= 44 && full[0].text.includes(fr ? "Shift ouvert depuis" : "Shift open since"), JSON.stringify(full));
+    const card = await page.evaluate(() => { const c = document.querySelector(".bar-side-card").getBoundingClientRect(); return { top: Math.round(c.top), h: Math.round(c.height), vh: innerHeight }; });
+    check(`${tag} expanded: the card still fills the window`, card.top <= 40 && card.h >= card.vh * 0.9, JSON.stringify(card));
+    await page.locator(".bar-side-card .bar-full-btn").click(); await page.waitForTimeout(400);
+    const back = await geo();
+    check(`${tag} Reduce → the full-width warning is back, whole; the slim one gone`, back.length === 1 && back[0].whole && !back[0].inCard, JSON.stringify(back));
+    // the slim line still opens Close shift (the same action as the full-width one)
+    await page.locator(".bar-side-card .bar-full-btn").click(); await page.waitForTimeout(300);
+    const closeCount = () => page.evaluate(() => (document.body.innerText.match(/Fermer le poste de caisse|Close cash shift/g) || []).length);
+    const c0 = await closeCount();
+    await page.locator(".bar-side-card .shift-age-warning").click(); await page.waitForTimeout(800);
+    const c1 = await closeCount(); await shot(page, `${tag} slim-tap`);
+    check(`${tag} tapping the slim line opens Close shift ("${fr ? "Fermer le poste de caisse" : "Close cash shift"}")`, c1 > c0, JSON.stringify({ before: c0, after: c1 }));
+    check(`${tag} no page error`, !errs.length, errs.join(" | "));
+    await ctx.close();
   } else { console.error("unknown FIX_CASE"); fails++; }
 } catch (e) { check(`${tag} ran`, false, e.message); }
 await browser.close(); server.close();
