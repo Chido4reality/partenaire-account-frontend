@@ -1730,7 +1730,7 @@ export default function Layout() {
         <ImpersonationBanner />
         <TrialBanner />
         <BroadcastBanner /><RestrictedBanner />
-        <div style={{ background: "var(--bg-surface)", borderBottom: "1px solid var(--border)", padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 }}>
+        <div className="mp-m-top" style={{ background: "var(--bg-surface)", borderBottom: "1px solid var(--border)", padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, gap: 10 }}>
           {/* MP-MOBILE-UI-PHASE-1: hamburger trigger added inline to the
               existing mobile top bar so we don't fork the bar layout.
               48px hit target meets touch-target guidelines. */}
@@ -1780,7 +1780,7 @@ export default function Layout() {
 
         {/* WAREHOUSE MODE: the receipt / order search opens sales screens — hidden there. */}
         {!isWarehouseMode && (
-        <div style={{ background: "var(--bg-surface)", borderBottom: "1px solid var(--border)", padding: "8px 16px", flexShrink: 0, position: "relative" }}>
+        <div className="mp-m-search" style={{ background: "var(--bg-surface)", borderBottom: "1px solid var(--border)", padding: "8px 16px", flexShrink: 0, position: "relative" }}>
           <OrderSearchBox idSuffix="m" />
         </div>
         )}
@@ -1789,7 +1789,7 @@ export default function Layout() {
           {restrictedBlock ? <RestrictedLock lang={lang} hasPending={hasPendingRequest} onRequest={() => navigate("/request-activation")} /> : <>{restrictedBanner}{messagesStrip}<Outlet /></>}
         </main>
 
-        <div style={{ background: "var(--bg-surface)", borderTop: "1px solid var(--border)", display: "flex", flexShrink: 0, paddingBottom: "var(--safe-area-bottom)" }}>
+        <div className="mp-m-nav" style={{ background: "var(--bg-surface)", borderTop: "1px solid var(--border)", display: "flex", flexShrink: 0, paddingBottom: "var(--safe-area-bottom)" }}>
           {mobileNav.map(item => {
             const isActive = item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to);
             return (

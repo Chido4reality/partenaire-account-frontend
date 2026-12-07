@@ -78,3 +78,9 @@ select.input{cursor:pointer}
 .modal{background:var(--bg-card);border:1px solid var(--border);border-radius:20px;padding:28px;width:100%;max-width:480px;max-height:90vh;overflow-y:auto}
 @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 .fade-up{animation:fadeUp 0.3s ease both}
+/* FIX LIST 2026-12-05 #4 — iPhone Safari zooms the page in when a field under 16 px gets focus. On a phone (portrait, or a
+   phone on its side: coarse pointer + short screen) EVERY input / select / textarea is 16 px. !important beats the inline
+   fontSize the screens set (13–15 px); checkboxes, radios and sliders have no text and are left alone. */
+@media (max-width:767px),(pointer:coarse) and (max-height:500px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px !important}
+}

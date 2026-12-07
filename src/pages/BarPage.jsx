@@ -78,7 +78,6 @@ const btn = { padding: "8px 14px", borderRadius: 10, border: "1.5px solid rgba(1
 
 export default function BarPage() {
   const { lang } = useLangStore();
-  const role = useAuthStore((s) => s.user?.role);
   const userId = useAuthStore((s) => s.user?.id);
   const { selectedLocation, setLocation } = useSettingsStore();
   const { isOnline } = useNetworkStatus();
@@ -88,6 +87,15 @@ export default function BarPage() {
   const [msg, setMsg] = useState(null);       // { ok, text }
   const [setup, setSetup] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
+  // FIX LIST 2026-12-05 #1: PHONE — the tab card full screen (header, branch, tables row and the pane switch hidden; CSS
+  // < 600 px only). Set by the card's own ⤢ / ⤡ button; the card un-sets it when it unmounts (another table, Home, a branch).
+  const [tabFull, setTabFull] = useState(false);
+  // …and the APP's own chrome (top bar, search, bottom nav — Layout's mp-m-* rows) while expanded; the online/offline strip
+  // stays. A class on <html>, removed on Reduce AND when the bar page goes away (never left on another page).
+  useEffect(() => {
+    document.documentElement.classList.toggle("bar-tab-full", tabFull);
+    return () => document.documentElement.classList.remove("bar-tab-full");
+  }, [tabFull]);
   const [ordersOpen, setOrdersOpen] = useState(false);   // JOB 3 PHASE 1: the Orders list
   const closeOrders = useCallback(() => setOrdersOpen(false), []);   // stable: the popover's listeners depend on it
   const [showAll, setShowAll] = useState(false);
@@ -250,7 +258,7 @@ export default function BarPage() {
   }
 
   return (
-    <div className="bar-screen">
+    <div className={`bar-screen${tabFull && !bill && v.view !== HOME ? " is-tab-full" : ""}`}>
       <style>{BAR_CSS}</style>
       <header className="bar-top">
         <button type="button" className="bar-icon-btn bar-menu-btn" aria-label={L(lang, "Menu", "Menu")} aria-pressed={menuOpen}
@@ -331,10 +339,12 @@ export default function BarPage() {
           <TableSide key={`${barId}:${tabId || v.tableId || v.tabId}`} lang={lang} barId={barId} userId={userId} tabId={tabId}
             table={selTable} title={title} products={tabProducts.data || []} fmt={fmt} showAll={showAll} setShowAll={setShowAll}
             canServe={canServe} isOnline={isOnline} busy={busy} act={actL} onBill={openBill} shift={shift} onChanged={refresh}
-            onWrongBranch={goHome} kit={kit} />
+            onWrongBranch={goHome} kit={kit} full={tabFull} onFull={setTabFull} />
         </div>
       )}
-      {role === "cashier" && v.view !== HOME && <div style={{ fontSize: 12, opacity: 0.6, padding: "0 16px 10px" }}>{L(lang, "Taking payment needs a shift open at this bar.", "Encaisser demande un shift ouvert dans ce bar.")}</div>}
+      {/* FIX LIST 2026-12-05 #2: only when it is TRUE and USEFUL — no shift open here (known, not still loading) AND this
+          person may take payment here (a waiter at a cashier-mode bar never does). It showed to every cashier, shift or not. */}
+      {v.view !== HOME && !tabFull && shift.need && shift.pay.ok && <div className="bar-needshift-line" style={{ fontSize: 12, opacity: 0.6, padding: "0 16px 10px" }}>{L(lang, "Taking payment needs a shift open at this bar.", "Encaisser demande un shift ouvert dans ce bar.")}</div>}
       {/* the POS shift-bar modal, at the page root (its stacking needs to be outside the scroll panes) */}
       <OpenShiftModal open={showOpenShift} onClose={() => setShowOpenShift(false)}
         onOpened={() => { setShowOpenShift(false); setRefusedNoShift(null); qc.invalidateQueries({ queryKey: ["current-shift", barId] }); refresh(); }} />
@@ -571,8 +581,10 @@ export function CounterTabsPanel({ lang, barId, named, busy, act, onBill, shift,
 // draft can never become a second round; any edit to the draft takes a new key). Prices are the
 // server's. Serve: the WHOLE round, only for a person the owner allowed (can_serve). Cancel: only
 // while the round is still waiting. Online only, like every tab action.
-export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch, kit = null }) {
+export function TableSide({ lang, barId, userId, tabId, table, title, products, fmt, showAll, setShowAll, canServe, isOnline, busy, act, onBill, shift, onChanged, onWrongBranch, kit = null, full = false, onFull = null }) {
   const qc = useQueryClient();
+  // FIX LIST 2026-12-05 #1: leaving this card (another table, Home, a branch) always gives the header back
+  useEffect(() => () => { if (onFull) onFull(false); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [note, setNote] = useState(null);          // { ok, text }
   const [search, setSearch] = useState("");
   const [printing, setPrinting] = useState(false);   // PRINT BILL from the table, before Bill
@@ -687,6 +699,11 @@ export function TableSide({ lang, barId, userId, tabId, table, title, products, 
         <div className="bar-card-head">
           <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>
           <span>{title}</span>
+          {/* FIX LIST 2026-12-05 #1: PHONE ONLY (CSS < 600 px) — the card full screen, then back */}
+          {onFull && <button type="button" className="bar-full-btn" aria-pressed={full}
+            aria-label={full ? L(lang, "Back to the floor view", "Revenir à la vue de la salle") : L(lang, "Show the tab full screen", "Afficher la note en plein écran")}
+            onClick={() => { if (!full) setPane("tab"); onFull(!full); }}>
+            <span aria-hidden="true">{full ? "⤡" : "⤢"}</span> {full ? L(lang, "Reduce", "Réduire") : L(lang, "Expand", "Agrandir")}</button>}
         </div>
         <div className="bar-card-body">
           {note && <div role="status" style={{ fontSize: 14, color: note.ok ? "#15803d" : "#b91c1c" }}>{note.text}</div>}

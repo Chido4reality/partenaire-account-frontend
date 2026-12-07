@@ -50,7 +50,57 @@ export const MENU_EDITS = [
   ["src/components/layout/NavDrawer.jsx", `import BarModeButton from "../common/BarModeButton"; // BAR MODE BUTTON (above Warehouse Mode)\n`, null],
   ["src/components/layout/NavDrawer.jsx", `              {/* BAR MODE BUTTON: above Warehouse Mode; renders NOTHING unless /bar/mine lists a bar. */}
               <BarModeButton onNavigate={onClose} wrapStyle={{ marginTop: 12 }} />\n`, null],
+  // ── LATER, NOT BAR MODE (listed 2026-12-07 so the frozen check keeps guarding everything else) ──
+  // 24ec23c GOODS BUFFER INCOMING RETURNS: the menu badge also counts returns waiting for me (sidebar + phone drawer); no entry added/moved/re-gated.
+  ["src/components/common/Layout.jsx", `  // INCOMING RETURNS (Peter 2026-12-04): returns waiting to be received into the Goods Buffer by
+  // ME (the server answers 0 to anyone who may not receive there). Added to the same menu badge:
+  // "something is waiting at the Goods Buffer". The page invalidates this key after a receipt/cancel.
+  const { data: bufferReturns } = useQuery({
+    queryKey: ["goods-buffer-returns-count"],
+    queryFn: () => api.get("/transfers/incoming-returns").then(r => Number(r.data?.data?.count) || 0),
+    refetchInterval: 60000,
+    retry: 1,
+    onError: () => {}
+  });
+  const goodsBufferPending = (bufferCount || 0) + (bufferReturns || 0);`, null, `  const goodsBufferPending = bufferCount || 0;`],
+  ["src/components/common/Layout.jsx", `          goodsBufferPending={goodsBufferPending}\n`, null],
+  ["src/components/layout/NavDrawer.jsx", `  goodsBufferPending, // Goods Buffer — lines waiting + returns waiting for me (same as the sidebar)\n`, null],
+  ["src/components/layout/NavDrawer.jsx", `                          : item.badge === "goodsBuffer" && goodsBufferPending > 0
+                          ? goodsBufferPending\n`, null],
+  // FIX LIST 2026-12-05 #1: class names on the phone top bar / search / bottom nav so the bar's tab card can go full screen (CSS only, /bar only).
+  ["src/components/common/Layout.jsx", `className="mp-m-top" `, null],
+  ["src/components/common/Layout.jsx", `className="mp-m-search" `, null],
+  ["src/components/common/Layout.jsx", `className="mp-m-nav" `, null],
 ];
+
+// SettingsPage lines added AFTER Bar Mode step 1 by other work. bar-mode-step1-check removes each ONCE (a second copy, or any
+// other new line, still fails "exactly two lines added").
+// 303788e PRODUCT PHOTOS: the per-shop « Afficher les photos » switch on each shop row (owner / manager), not a menu or route.
+export const SETTINGS_LATER_LINES = [
+  "  // PRODUCT PHOTOS (BE migration 20261208a): the per-shop switch; a server without the migration answers 409 photos_not_ready",
+  "  const photosMutation = useMutation({",
+  "    mutationFn: ({ loc, on }) => api.patch(`/locations/${loc.id}/product-photos`, { show_product_photos: on }),",
+  "    onSuccess: () => { toast.success(lang === \"en\" ? \"✓ Saved\" : \"✓ Enregistré\"); qc.invalidateQueries([\"locations\"]); qc.invalidateQueries({ queryKey: [\"bar-quick-items\"] }); },",
+  "    onError: (err) => {",
+  "      const d = err.response?.data || {};",
+  "      toast.error((lang === \"en\" ? d.message_en : d.message_fr) || d.message || \"Error\");",
+  "    },",
+  "  });",
+  "                    {(isOwner || user?.role === \"manager\") && !isBuffer && loc.type !== \"warehouse\" && (",
+  "                      // PRODUCT PHOTOS (Peter 2026-12-02): per shop, default OFF; ON → thumbnails on the guest menu + Bar Mode",
+  "                      <label data-photos-switch={loc.id} style={{ display: \"flex\", gap: 6, alignItems: \"center\", fontSize: 12, cursor: \"pointer\", whiteSpace: \"nowrap\" }}>",
+  "                        <input type=\"checkbox\" checked={loc.show_product_photos === true} disabled={photosMutation.isPending}",
+  "                          onChange={e => photosMutation.mutate({ loc, on: e.target.checked })} />",
+  "                        {lang === \"en\" ? \"Show product photos\" : \"Afficher les photos\"}",
+  "                      </label>",
+  "                    )}",
+];
+/** The diff's added lines minus each SETTINGS_LATER_LINES entry, removed at most once. */
+export function withoutLaterSettingsLines(added) {
+  const left = [...added];
+  for (const s of SETTINGS_LATER_LINES) { const i = left.findIndex((l) => l.slice(1) === s); if (i >= 0) left.splice(i, 1); }
+  return left;
+}
 
 /** The current text of `file` with every listed Bar Mode edit undone. Returns { text, missing }. */
 export function undoMenuEdits(file, text) {

@@ -187,4 +187,18 @@ select.bar-select option{background:#0f1f3f;color:#f8fafc}
   /* the shared shift chip (layout/MobileShiftChip) sets an inline min-height of 34 → only !important lifts it, here only */
   .bar-screen button[aria-label="Open shift panel"],.bar-screen button[aria-label="Ouvrir le panneau du poste"]{min-height:40px !important}
 }
+/* FIX LIST 2026-12-05 #1 — PHONE: the tab card full screen. ⤢ Expand / ⤡ Reduce sits in the card head (< 600 px only);
+   .is-tab-full on .bar-screen hides the header (branch + Orders / Finished / Tabs / Set up), the tables row, the pane
+   switch, the grid pane and the messages line, so the card takes the whole window. */
+.bar-full-btn{display:none}
+@media (max-width:599px){
+  .bar-card-head .bar-full-btn{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none;min-height:40px;padding:0 12px;border-radius:10px;
+    border:1.5px solid #c9bfa9;background:transparent;color:#13203a;font-weight:800;font-size:14px;font-family:var(--font-body);cursor:pointer;white-space:nowrap}
+  .bar-card-head .bar-full-btn[aria-pressed="true"]{background:var(--bar-amber);border-color:var(--bar-amber);color:var(--on-brand,#152B52)}
+  .bar-screen.is-tab-full .bar-top,.bar-screen.is-tab-full .bar-row,.bar-screen.is-tab-full .bar-phone-switch,
+  .bar-screen.is-tab-full .bar-left,.bar-screen.is-tab-full .bar-needshift-line{display:none !important}
+  html.bar-tab-full .mp-m-top,html.bar-tab-full .mp-m-search,html.bar-tab-full .mp-m-nav{display:none !important}
+  .bar-screen.is-tab-full .bar-body{padding:8px}
+  .bar-screen.is-tab-full .bar-side-card{display:flex !important;flex:1 1 auto;max-height:none}
+}
 `;

@@ -1,27 +1,49 @@
 // BAR FIT — a light local build of the app for the screenshot harness (the Vite dev server needs ~1 GB
 // on this box). esbuild bundles src/main.jsx for the browser; index.css goes through the project's own
 // PostCSS (Tailwind + autoprefixer) first. No service worker, no PWA — layout only.
-import { build } from "esbuild";
-import postcss from "postcss";
-import tailwind from "tailwindcss";
-import autoprefixer from "autoprefixer";
+// postcss / tailwind / autoprefixer are loaded INSIDE indexCss (2026-12-07): the esbuild step of the low-memory build
+// never pays for them; esbuild is loaded inside bundleApp so the CSS step never pays for it.
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 // mutate (teeth tests): [{ file: /regex on the path/, from: "exact text", to: "text" }] — applied to a COPY in
 // the bundle only (the tree is never touched); a "from" not found exactly once throws, so a teeth run can
 // never pass on an unmutated file.
-export async function bundleApp(ROOT, OUTDIR, { mutate = [] } = {}) {
+// index.css through Tailwind + autoprefixer, with any teeth mutation aimed at it (FIX LIST 2026-12-05: a tooth may target
+// index.css too, same exactly-once rule as the JS files). Returns { css, hits } — hits[i] = 1 where mutation i landed.
+export async function indexCss(ROOT, mutate = []) {
+  const path = resolve(ROOT, "src/index.css");
+  let src = readFileSync(path, "utf8");
+  const hits = mutate.map(() => 0);
+  mutate.forEach((m, i) => {
+    if (!m.file.test(path.split(String.fromCharCode(92)).join("/"))) return;
+    const n = src.split(m.from).length - 1;
+    if (n !== 1) throw new Error(`teeth mutation ${i} expected 1 copy in ${path}, found ${n}`);
+    src = src.replace(m.from, m.to); hits[i]++;
+  });
+  const [{ default: postcss }, { default: tailwind }, { default: autoprefixer }] = await Promise.all([import("postcss"), import("tailwindcss"), import("autoprefixer")]);
+  const r = await postcss([tailwind({ config: resolve(ROOT, "tailwind.config.js") }), autoprefixer]).process(src, { from: path });
+  return { css: r.css, hits };
+}
+
+// precss (LOW-MEMORY BUILD, 2026-12-07): the file a SEPARATE process wrote with indexCss() — Tailwind's memory is gone
+// before esbuild starts, so the two peaks never add up (the one-process build fell below the 0.9 GB floor three times).
+export async function bundleApp(ROOT, OUTDIR, { mutate = [], precss = null } = {}) {
+  const { build } = await import("esbuild");
   rmSync(OUTDIR, { recursive: true, force: true });
   mkdirSync(OUTDIR, { recursive: true });
+  const hits = mutate.map(() => 0);
   const cssPlugin = { name: "postcss-index", setup(b) {
-    b.onLoad({ filter: /src[\\/]index\.css$/ }, async (a) => {
-      const src = readFileSync(a.path, "utf8");
-      const r = await postcss([tailwind({ config: resolve(ROOT, "tailwind.config.js") }), autoprefixer]).process(src, { from: a.path });
+    b.onLoad({ filter: /src[\\/]index\.css$/ }, async () => {
+      if (precss) {
+        mutate.forEach((m, i) => { if (m.file.test("src/index.css")) hits[i]++; });   // applied by the CSS process (it throws if not exactly once)
+        return { contents: readFileSync(precss, "utf8"), loader: "css" };
+      }
+      const r = await indexCss(ROOT, mutate);
+      r.hits.forEach((h, i) => { hits[i] += h; });
       return { contents: r.css, loader: "css" };
     });
   } };
-  const hits = mutate.map(() => 0);
   const mutatePlugin = { name: "teeth-mutate", setup(b) {
     if (!mutate.length) return;
     b.onLoad({ filter: /src[\\/].*\.(jsx?|mjs)$/ }, (a) => {
@@ -40,7 +62,7 @@ export async function bundleApp(ROOT, OUTDIR, { mutate = [] } = {}) {
     entryPoints: { bundle: resolve(ROOT, "src/main.jsx") }, outdir: OUTDIR, bundle: true, format: "esm", splitting: true,
     jsx: "automatic", loader: { ".js": "jsx", ".png": "file", ".jpg": "file", ".jpeg": "file", ".svg": "file", ".webp": "file", ".woff2": "file", ".mp3": "file" },
     define: { "import.meta.env": JSON.stringify({ MODE: "bar-fit", DEV: false, PROD: true, VITE_API_URL: "/api" }), "process.env.NODE_ENV": '"production"' },
-    minify: true, sourcemap: false, logLevel: "error", plugins: [cssPlugin, mutatePlugin], external: ["https://*"], publicPath: "/",
+    minify: process.env.BAR_FIT_NOMINIFY !== "1", sourcemap: false, logLevel: "error", plugins: [cssPlugin, mutatePlugin], external: ["https://*"], publicPath: "/",
   });
   const missed = hits.map((h, i) => (h === 1 ? -1 : i)).filter((i) => i >= 0);
   if (missed.length) throw new Error(`teeth mutation(s) ${missed.join(",")} did not land exactly once`);
