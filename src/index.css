@@ -84,3 +84,14 @@ select.input{cursor:pointer}
 @media (max-width:767px),(pointer:coarse) and (max-height:500px){
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px !important}
 }
+/* FIX LIST 2026-12-07 #1 — Reports on a phone: the narrow tables (Top Products, Daily Sales) FIT the screen instead of hiding
+   their right-hand columns past the box edge ("1 pce" → "1 pc…"): no fixed minimum width, tighter cells, names wrap, a number
+   and its unit never split. Wide tables (Daily Summary, Debts, Returns) keep scrolling INSIDE their own box. Page headers wrap. */
+@media (max-width:599px){
+  .table.rep-fit{min-width:0 !important}
+  .table.rep-fit th,.table.rep-fit td{padding:8px 6px}
+  .table.rep-fit th{letter-spacing:0;font-size:10px}
+  .table.rep-fit td{font-size:12.5px;overflow-wrap:anywhere}
+  .table.rep-fit td.rep-num{white-space:nowrap;overflow-wrap:normal}
+  .page-header{flex-wrap:wrap;gap:10px}
+}

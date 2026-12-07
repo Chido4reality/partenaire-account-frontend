@@ -197,6 +197,8 @@ select.bar-select option{background:#0f1f3f;color:#f8fafc}
   .bar-card-head .bar-full-btn[aria-pressed="true"]{background:var(--bar-amber);border-color:var(--bar-amber);color:var(--on-brand,#152B52)}
   .bar-screen.is-tab-full .bar-top,.bar-screen.is-tab-full .bar-row,.bar-screen.is-tab-full .bar-phone-switch,
   .bar-screen.is-tab-full .bar-left,.bar-screen.is-tab-full .bar-needshift-line{display:none !important}
+  /* FIX LIST 2026-12-07 #2: the full-width "Shift open since …" line was half-cut above the expanded card → hidden; the card shows its slim copy */
+  .bar-screen.is-tab-full>.shift-age-warning{display:none !important}
   html.bar-tab-full .mp-m-top,html.bar-tab-full .mp-m-search,html.bar-tab-full .mp-m-nav{display:none !important}
   .bar-screen.is-tab-full .bar-body{padding:8px}
   .bar-screen.is-tab-full .bar-side-card{display:flex !important;flex:1 1 auto;max-height:none}

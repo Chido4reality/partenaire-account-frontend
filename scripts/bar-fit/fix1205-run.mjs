@@ -8,9 +8,11 @@ import { splitRun } from "../lib/splitRun.mjs";
 const script = resolve(dirname(fileURLToPath(import.meta.url)), "fix1205.mjs");
 const T = process.env.FIX_TEETH || "";
 const grid = (c, ws = [360, 430], ls = ["fr", "en"]) => ws.flatMap((w) => ls.map((l) => ({ label: `${c} ${w} ${l}`, env: { FIX_CASE: c, FIX_W: String(w), FIX_LANG: l, FIX_TEETH: T } })));
-const ALL = [...grid("E1"), ...grid("E1w", [768, 1280], ["fr"]), ...grid("E2", [360], ["fr", "en"]), ...grid("E3", [360, 430]), ...grid("E4", [360, 430], ["fr"]), ...grid("E4", [1280], ["fr"])];
+const ALL = [...grid("E1"), ...grid("E1w", [768, 1280], ["fr"]), ...grid("E2", [360], ["fr", "en"]), ...grid("E3", [360, 430]), ...grid("E4", [360, 430], ["fr"]), ...grid("E4", [1280], ["fr"]),
+  ...grid("E5"), ...grid("E6")];   // FIX LIST 2026-12-07: Reports tables at phone width · shift warning in the expanded card
 const FOR_TOOTH = { 1: grid("E1", [360], ["fr"]), 2: grid("E2", [360], ["en"]), 3: grid("E3", [360], ["en"]), 4: grid("E3", [360], ["en"]), 5: grid("E3", [360], ["en"]),
-  6: grid("E3", [360], ["en"]), 7: grid("E3", [360], ["en"]), 8: grid("E4", [360], ["fr"]) };
+  6: grid("E3", [360], ["en"]), 7: grid("E3", [360], ["en"]), 8: grid("E4", [360], ["fr"]),
+  9: grid("E5", [360], ["en"]), 10: grid("E5", [360], ["fr"]), 11: grid("E5", [360], ["fr"]), 12: grid("E6", [360], ["fr"]), 13: grid("E6", [360], ["en"]) };
 // FIX_ONLY="E3,E4" → only those cases · FIX_REUSE=1 → keep the bundle already built (ONLY when no src/ file changed since)
 const ONLY = (process.env.FIX_ONLY || "").split(",").filter(Boolean);
 const cases = (T ? FOR_TOOTH[T] : ALL).filter((c) => !ONLY.length || ONLY.includes(c.env.FIX_CASE));

@@ -548,7 +548,8 @@ export default function ReportsPage() {
           <h1 className="page-title" style={{ margin: 0 }}>{lang === "en" ? "Reports" : "Rapports"}</h1>
           <HelpButton topic="reports" />
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        {/* FIX LIST 2026-12-07 #1: the buttons wrap (Export CSV + Send summary pushed the page sideways on a phone) */}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {tab === "daily" && <button className="btn btn-secondary" onClick={exportCSV}>📊 {lang === "en" ? "Export CSV" : "Exporter CSV"}</button>}
           {/* MP-DAY-SUMMARY (Feature A): send the day's summary to WhatsApp. */}
           {tab === "daily" && isOwner && <button className="btn btn-secondary" onClick={buildDaySummary} disabled={summaryLoading} style={{ borderColor: "#25D366", color: "#25D366" }}>📲 {summaryLoading ? (lang === "en" ? "…" : "…") : (lang === "en" ? "Send summary" : "Envoyer le résumé")}</button>}
@@ -1161,7 +1162,7 @@ export default function ReportsPage() {
             const grandTotal = dailyProductsTotal;
             return (
               <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 16, overflow: "auto" }}>
-                <table className="table" style={{ minWidth: 500 }}>
+                <table className="table rep-fit" style={{ minWidth: 500 }}>{/* FIX LIST 2026-12-07 #1: rep-fit = fits a phone (index.css) */}
                   <thead>
                     <tr>
                       <th>{lang === "en" ? "Product" : "Produit"}</th>
@@ -1182,12 +1183,12 @@ export default function ReportsPage() {
                             </span>
                           )}
                         </td>
-                        <td style={{ textAlign: "right" }}>{item.sold} {item.unit}</td>
+                        <td className="rep-num" style={{ textAlign: "right" }}>{item.sold} {item.unit}</td>
                         <td style={{ textAlign: "right", color: item.returnedQty > 0 ? "#f87171" : "var(--text-muted)" }}>
                           {item.returnedQty > 0 ? <>−{item.returnedQty} <span style={{ fontSize: 11 }}>({fmt(item.returnedAmt)})</span></> : "—"}
                         </td>
-                        <td style={{ textAlign: "right", fontWeight: 600 }}>{item.qty} {item.unit}</td>
-                        <td style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-light)" }}>{fmt(item.total)}</td>
+                        <td className="rep-num" style={{ textAlign: "right", fontWeight: 600 }}>{item.qty} {item.unit}</td>
+                        <td className="rep-num" style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-light)" }}>{fmt(item.total)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1226,7 +1227,7 @@ export default function ReportsPage() {
           : topProducts.length === 0 ? <div className="empty-state"><div style={{ fontWeight: 600 }}>No data</div></div>
           : (
             <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 16, overflow: "auto" }}>
-              <table className="table" style={{ minWidth: 540 }}>
+              <table className="table rep-fit" style={{ minWidth: 540 }}>{/* FIX LIST 2026-12-07 #1: rep-fit = fits a phone (index.css) */}
                 <thead><tr>
                   <th>#</th>
                   <th>{lang === "en" ? "Product" : "Produit"}</th>
@@ -1240,8 +1241,8 @@ export default function ReportsPage() {
                         {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`}
                       </td>
                       <td style={{ fontWeight: 600 }}>{(lang === "en" && p.name_en) || p.name}</td>
-                      <td style={{ textAlign: "right", fontWeight: 600 }}>{p.total_qty.toLocaleString()} {p.unit}</td>
-                      <td style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-light)" }}>{fmt(p.total_revenue)}</td>
+                      <td className="rep-num" style={{ textAlign: "right", fontWeight: 600 }}>{p.total_qty.toLocaleString()} {p.unit}</td>
+                      <td className="rep-num" style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-light)" }}>{fmt(p.total_revenue)}</td>
                     </tr>
                   ))}
                 </tbody>

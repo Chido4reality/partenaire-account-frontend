@@ -12,17 +12,20 @@ export function shiftAgeText(lang, openedAt) {
 }
 
 // CLICKABLE (Peter 2026-11-23): with onOpen, tapping the warning opens Close shift for THIS branch's shift.
-export default function ShiftAgeWarning({ lang, shift, now = Date.now(), onOpen }) {
+// slim (FIX LIST 2026-12-07 #2): the one-line version shown INSIDE the expanded bar tab card (the full-width one is hidden there)
+export default function ShiftAgeWarning({ lang, shift, now = Date.now(), onOpen, slim = false }) {
   const openedAt = shift && shift.shift_id && shift.opened_at;
   if (!openedAt) return null;
   const t = Date.parse(openedAt);
   if (!Number.isFinite(t) || now - t <= SHIFT_TOO_OLD_MS) return null;
   const tap = typeof onOpen === "function";
   return (
-    <div role="alert" className="bar-msg shift-age-warning"
+    <div role="alert" className={slim ? "shift-age-warning is-slim" : "bar-msg shift-age-warning"}
       {...(tap ? { tabIndex: 0, "aria-label": `${shiftAgeText(lang, openedAt)} — ${lang === "en" ? "tap to close the shift" : "touchez pour fermer le shift"}`,
         onClick: onOpen, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } } } : {})}
-      style={{ border: "1px solid #f59e0b", borderRadius: 10, padding: "8px 12px", color: "#fbbf24",
+      style={slim
+        ? { border: "1px solid #f59e0b", borderRadius: 8, padding: "4px 10px", color: "#92400e", background: "#fef3c7", fontWeight: 700, fontSize: 12.5, lineHeight: 1.3, cursor: tap ? "pointer" : undefined }
+        : { border: "1px solid #f59e0b", borderRadius: 10, padding: "8px 12px", color: "#fbbf24",
         background: "rgba(245,158,11,.10)", fontWeight: 700, fontSize: 14, cursor: tap ? "pointer" : undefined }}>
       ⚠ {shiftAgeText(lang, openedAt)}{tap && <span aria-hidden="true"> ›</span>}
     </div>
