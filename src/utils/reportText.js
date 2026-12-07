@@ -336,7 +336,7 @@ export function buildWeeklyText(w, lang) {
   if (w.best_product) {
     L.push("");
     L.push(en ? "Best-selling product" : "Meilleur produit");
-    L.push(`  ${w.best_product.product_name} — ${w.best_product.total_qty} ${en ? "units sold" : "unités vendues"}`);
+    L.push(`  ${(en && w.best_product.product_name_en) || w.best_product.product_name} — ${w.best_product.total_qty} ${en ? "units sold" : "unités vendues"}`);   // FIX LIST 2026-12-05 #3
   }
   if (w.highest_expense) {
     L.push("");

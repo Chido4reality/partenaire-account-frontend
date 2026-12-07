@@ -44,7 +44,7 @@ import {
 // display-only and depend on `lang` / unitLabel.
 const itemLabel   = (i, lang) => isDebtItem(i)
   ? (lang === "en" ? "💰 Debt Repayment" : "💰 Remboursement dette")
-  : (i?.pa_products?.name || "?");
+  : ((lang === "en" && i?.pa_products?.name_en) || i?.pa_products?.name || "?");   // FIX LIST 2026-12-05 #3: UI language, like the bill
 const itemUnit    = (i) => isDebtItem(i) ? "—" : unitLabel(i?.pa_products?.unit || "pce");
 // MP-DAMAGED-GOODS-REPORT-VISIBILITY: /reports/sales-detail now selects
 // is_damaged on each line — surface it here too (WhatsApp text + the inline
@@ -361,7 +361,7 @@ export default function ReportsPage() {
     .map(p => {
       const sold = Number(p.total_qty) || 0, gross = Number(p.total_revenue) || 0;
       const retQty = Number(p.returned_qty) || 0, retAmt = Number(p.returned_amount) || 0;
-      return { name: p.name || "?", unit: unitLabel(p.unit || "pce"), sold, gross, returnedQty: retQty, returnedAmt: retAmt,
+      return { name: (lang === "en" && p.name_en) || p.name || "?", unit: unitLabel(p.unit || "pce"), sold, gross, returnedQty: retQty, returnedAmt: retAmt,
                qty: +(sold - retQty).toFixed(3), total: +(gross - retAmt).toFixed(2), damaged: Number(p.damaged_revenue) || 0 };
     })
     .sort((a, b) => b.total - a.total);
@@ -1045,7 +1045,7 @@ export default function ReportsPage() {
                                         </div>
                                         {(r.items_returned || []).map((ri, j) => (
                                           <div key={j} style={{ color: "var(--text-muted)", marginTop: 2 }}>
-                                            • {ri.name || ri.product_id} × {ri.qty || ri.quantity} @ {fmt(ri.unit_price || 0)}
+                                            • {(lang === "en" && ri.name_en) || ri.name || ri.product_id} × {ri.qty || ri.quantity} @ {fmt(ri.unit_price || 0)}
                                           </div>
                                         ))}
                                       </div>
@@ -1239,7 +1239,7 @@ export default function ReportsPage() {
                       <td style={{ color: "var(--text-muted)", fontWeight: 700, width: 40 }}>
                         {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`}
                       </td>
-                      <td style={{ fontWeight: 600 }}>{p.name}</td>
+                      <td style={{ fontWeight: 600 }}>{(lang === "en" && p.name_en) || p.name}</td>
                       <td style={{ textAlign: "right", fontWeight: 600 }}>{p.total_qty.toLocaleString()} {p.unit}</td>
                       <td style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-light)" }}>{fmt(p.total_revenue)}</td>
                     </tr>
@@ -1706,7 +1706,7 @@ export default function ReportsPage() {
                   <div style={{ color: "var(--text-muted)", fontSize: 13, padding: "6px 0" }}>—</div>
                 ) : ps.items.map((g, i) => (
                   <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
-                    <span>{g.product_name} <span style={{ color: "var(--text-muted)" }}>{g.qty} × {fmt(g.unit_price)}</span></span>
+                    <span>{(lang === "en" && g.product_name_en) || g.product_name} <span style={{ color: "var(--text-muted)" }}>{g.qty} × {fmt(g.unit_price)}</span></span>
                     <span style={{ fontWeight: 600 }}>{fmt(g.line_total)}</span>
                   </div>
                 ))}

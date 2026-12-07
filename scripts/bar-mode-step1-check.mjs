@@ -13,7 +13,7 @@ import { rmSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { undoMenuEdits } from "./bar-mode-menu-edits.mjs";
+import { undoMenuEdits, withoutLaterSettingsLines } from "./bar-mode-menu-edits.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -57,7 +57,8 @@ if (!baseOk) {
     check(`${f} byte-identical to ${BASE}${base === now ? "" : " once the listed Bar Mode menu entries are undone"} (menus / routes cannot change)`, same, same ? "" : "DIFFERS");
   }
   const d = git("diff", "--unified=0", BASE, "--", "src/pages/SettingsPage.jsx");
-  const added = d.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+  // lines other (non-menu) work added later are listed in bar-mode-menu-edits.mjs SETTINGS_LATER_LINES, each allowed once
+  const added = withoutLaterSettingsLines(d.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")));
   const removed = d.split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---"));
   check("SettingsPage: exactly two lines added (the import + the card in the owner-only Mode tab), none removed",
     added.length === 2 && removed.length === 0 && added.some((l) => l.includes("import { BarModeOrgSwitch }"))
