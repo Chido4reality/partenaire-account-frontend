@@ -67,10 +67,20 @@ try {
   const fnBody = inv.slice(fnStart, inv.indexOf("\n}\n", fnStart));
   check("D1 the product-photo reader delegates to compressPhoto (no own resize, no early return of the picked file)",
     fnStart >= 0 && /return compressPhoto\(file, lang\);/.test(fnBody) && !/toDataURL|readAsDataURL|return dataUrl/.test(fnBody), fnBody.length + " chars");
-  const posts = [...inv.matchAll(/api\.post\(`\/products\/\$\{[^}]+\}\/photo`, \{ data_url: ([\w.]+) \}\)/g)].map((m) => m[1]);
-  check("D2 all 3 product-photo uploads send a value produced by readPhotoToDataUrl",
-    posts.length === 3 && (inv.match(/await readPhotoToDataUrl\(f, lang\)/g) || []).length === 2 && /readPhotoToDataUrl\(file, lang\)\s*\n?\s*\.then\(dataUrl => dataUrl && setNewProduct\(p => \(\{ \.\.\.p, photo_data_url: dataUrl \}\)\)\)/.test(inv),
-    posts.join(", "));
+  // D2 updated 2026-12-08: since 303788e (PRODUCT PHOTOS) the body is `await photoBody(<value>)` = { data_url: <value>, thumb_data_url }
+  // (src/utils/photoThumb.js). So: every POST /products/:id/photo body comes from photoBody, photoBody passes the value UNCHANGED
+  // as data_url, and each value comes from readPhotoToDataUrl (2 direct + the Add form's state photo_data_url set by it).
+  const posts = [...inv.matchAll(/api\.post\(`\/products\/\$\{[^}]+\}\/photo`, ([^\n]*?)\);/g)].map((m) => m[1]);
+  const viaBody = posts.map((b) => (b.match(/^await photoBody\(([\w.]+)\)$/) || [])[1]).filter(Boolean);
+  const pt = readFileSync(resolve(SRC, "utils/photoThumb.js"), "utf8");
+  const pbFn = pt.slice(pt.indexOf("export async function photoBody"), pt.indexOf("\n}", pt.indexOf("export async function photoBody")) + 2);
+  check("D2 all 3 product-photo uploads send photoBody(<a value produced by readPhotoToDataUrl>), and photoBody sends that value unchanged",
+    posts.length === 3 && viaBody.length === 3
+    && viaBody.filter((v) => v === "dataUrl").length === 2 && viaBody.includes("newProduct.photo_data_url")
+    && (inv.match(/const dataUrl = await readPhotoToDataUrl\(f, lang\);/g) || []).length === 2
+    && /readPhotoToDataUrl\(file, lang\)\s*\n?\s*\.then\(dataUrl => dataUrl && setNewProduct\(p => \(\{ \.\.\.p, photo_data_url: dataUrl \}\)\)\)/.test(inv)
+    && /\{ data_url: dataUrl, thumb_data_url: thumb \} : \{ data_url: dataUrl \}/.test(pbFn) && !/data_url: (?!dataUrl\b)/.test(pbFn.replace(/thumb_data_url: thumb/g, "")),
+    posts.join(" | "));
   check("D3 InventoryPage has no other image encoder (toDataURL / readAsDataURL)", !/toDataURL|readAsDataURL/.test(inv));
   const set = readFileSync(resolve(SRC, "pages/SettingsPage.jsx"), "utf8");
   const logo = set.slice(set.indexOf("const handleLogoFile"), set.indexOf("reader.readAsDataURL(file);", set.indexOf("const handleLogoFile")));
