@@ -48,7 +48,8 @@ const contract = (src) => {
   const out = [];
   const t = src.split("\n").find((l) => /config\.timeout\s*=/.test(l) && /isFirstAttemptFast/.test(l)) || "";
   out.push(["timeout: a bar bill skips the 8 s fast-first attempt (45 s like any slow write)",
-    /isFirstAttemptFast\(config\.url\)\s*&&\s*!isBarBillRequest\(config\)\s*\?\s*firstAttemptMs\(\)\s*:\s*45000/.test(t), t.trim().slice(0, 140)]);
+    // the fast ceiling is firstAttemptMs() on the staging branch, FIRST_ATTEMPT_MS on main / release (main's Orange step 3a)
+    /isFirstAttemptFast\(config\.url\)\s*&&\s*!isBarBillRequest\(config\)\s*\?\s*(firstAttemptMs\(\)|FIRST_ATTEMPT_MS)\s*:\s*45000/.test(t), t.trim().slice(0, 140)]);
   const p = src.split("\n").find((l) => /if\s*\(\s*!net\.connected\s*\|\|/.test(l)) || "";
   out.push(["pre-flight: degraded → queue, EXCEPT a bar bill (it tries the network)",
     /!net\.connected\s*\|\|\s*\(\s*net\.degraded\s*&&\s*!isBarBillRequest\(config\)\s*\)/.test(p), p.trim().slice(0, 140)]);

@@ -34,7 +34,7 @@ const files = [...new Set(MENU_EDITS.map((e) => e[0]))];
 if (!baseOk) console.log(`  ....  menu sources: SKIPPED — base ${BASE} not available (not a pass)`);
 else for (const f of files) {
   const base = git("show", `${BASE}:${f}`);
-  const { text, missing } = undoMenuEdits(f, readFileSync(resolve(ROOT, f), "utf8"));
+  const { text, missing } = undoMenuEdits(f, readFileSync(resolve(ROOT, f), "utf8"), base);
   check(`${f}: every listed Bar entry present`, missing.length === 0, missing.join(" | "));
   check(`${f}: with them undone, byte-identical to ${BASE.slice(0, 9)}… (nothing else changed)`, text === base, text === base ? "" : "DIFFERS");
 }

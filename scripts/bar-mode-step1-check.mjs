@@ -52,7 +52,7 @@ if (!baseOk) {
     if (base === null && now === null) continue;
     // Later Bar Mode steps may add ONLY the exact entries listed in bar-mode-menu-edits.mjs; with
     // those undone the file must still be byte-identical to the base.
-    const undone = now === null ? null : undoMenuEdits(f, now).text;
+    const undone = now === null ? null : undoMenuEdits(f, now, base).text;
     const same = base === now || base === undone;
     check(`${f} byte-identical to ${BASE}${base === now ? "" : " once the listed Bar Mode menu entries are undone"} (menus / routes cannot change)`, same, same ? "" : "DIFFERS");
   }

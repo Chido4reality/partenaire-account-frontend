@@ -4,6 +4,10 @@
 // to a menu file — a removed line, a moved entry, a changed gate — fails both checks.
 //
 // Each edit: [file, insertedText, afterAnchor]  (insert)  or  [file, newText, null, oldText] (replace).
+// A 5th element LATER marks an edit by OTHER work that landed after the Bar Mode base on staging (24ec23c goods
+// buffer). Where the base ALREADY carries that text (release/bar-mode-v1 is cut from main, which has its twin
+// 5ae27e9) it is not a Bar Mode edit and is left as is; everywhere else it is undone like the rest.
+export const LATER = "later";
 export const MENU_EDITS = [
   ["src/App.jsx", `import BarPage from "./pages/BarPage"; // BAR MODE step 2\n`, null],
   ["src/App.jsx", `  // BAR MODE step 2: the server refuses every /bar action outside a bar location; the menu entry
@@ -62,11 +66,11 @@ export const MENU_EDITS = [
     retry: 1,
     onError: () => {}
   });
-  const goodsBufferPending = (bufferCount || 0) + (bufferReturns || 0);`, null, `  const goodsBufferPending = bufferCount || 0;`],
-  ["src/components/common/Layout.jsx", `          goodsBufferPending={goodsBufferPending}\n`, null],
-  ["src/components/layout/NavDrawer.jsx", `  goodsBufferPending, // Goods Buffer — lines waiting + returns waiting for me (same as the sidebar)\n`, null],
+  const goodsBufferPending = (bufferCount || 0) + (bufferReturns || 0);`, null, `  const goodsBufferPending = bufferCount || 0;`, LATER],
+  ["src/components/common/Layout.jsx", `          goodsBufferPending={goodsBufferPending}\n`, null, undefined, LATER],
+  ["src/components/layout/NavDrawer.jsx", `  goodsBufferPending, // Goods Buffer — lines waiting + returns waiting for me (same as the sidebar)\n`, null, undefined, LATER],
   ["src/components/layout/NavDrawer.jsx", `                          : item.badge === "goodsBuffer" && goodsBufferPending > 0
-                          ? goodsBufferPending\n`, null],
+                          ? goodsBufferPending\n`, null, undefined, LATER],
   // FIX LIST 2026-12-05 #1: class names on the phone top bar / search / bottom nav so the bar's tab card can go full screen (CSS only, /bar only).
   ["src/components/common/Layout.jsx", `className="mp-m-top" `, null],
   ["src/components/common/Layout.jsx", `className="mp-m-search" `, null],
@@ -103,10 +107,11 @@ export function withoutLaterSettingsLines(added) {
 }
 
 /** The current text of `file` with every listed Bar Mode edit undone. Returns { text, missing }. */
-export function undoMenuEdits(file, text) {
+export function undoMenuEdits(file, text, baseText = null) {
   const missing = [];
-  for (const [f, now, , before] of MENU_EDITS) {
+  for (const [f, now, , before, kind] of MENU_EDITS) {
     if (f !== file) continue;
+    if (kind === LATER && baseText !== null && baseText.includes(now)) continue;   // the base already has it → not a Bar Mode edit
     const n = text.split(now).length - 1;
     if (n !== 1) { missing.push(`${f}: expected exactly one copy of ${JSON.stringify(now.slice(0, 50))}…, found ${n}`); continue; }
     text = text.replace(now, before ?? "");

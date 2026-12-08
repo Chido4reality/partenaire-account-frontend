@@ -126,7 +126,8 @@ console.log("\n  the first attempt through the proxy");
   const api = readFileSync(resolve(ROOT, "src/utils/api.js"), "utf8");
   check("FIRST_ATTEMPT_MS = 20 s through the proxy, 8 s otherwise",
     /export const FIRST_ATTEMPT_MS = VIA_SAME_SITE_PROXY \? 20000 : 8000;/.test(api));
-  check("the fast writes use it", /config\.timeout = isFirstAttemptFast\(config\.url\) \? FIRST_ATTEMPT_MS : 45000;/.test(api));
+  // BAR MODE (release/bar-mode-v1): a bar bill (POST /sales + bar_tab_id) is the ONE exemption — bar-bill-online-check owns it
+  check("the fast writes use it", /config\.timeout = isFirstAttemptFast\(config\.url\)( && !isBarBillRequest\(config\))? \? FIRST_ATTEMPT_MS : 45000;/.test(api));
   check("api.js takes its base from apiBase", /const BASE_URL = API_BASE;/.test(api) && !/\.replace\(BASE_URL/.test(api));
 }
 
