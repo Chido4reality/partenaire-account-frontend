@@ -53,6 +53,16 @@ if (process.env.BAR_LAYOUT_TEETH) {
   layoutSrc = layoutSrc.replace(`return { barId: action.barId || null, view: HOME };`, `return { ...state, barId: action.barId || null };`);
   console.log("  !!  TEETH: branch reset removed in a COPY of barLayout.js");
 }
+// TEETH for A15 (2026-12-08), each in a COPY of barLayout.js — A15 must go red:
+//   photo-switch → the switch is ignored · photo-original → the multi-MB original photo_url is shown · photo-http → any scheme accepted
+const PT = process.env.BAR_LAYOUT_TEETH_PHOTO;
+if (PT) {
+  const from = { "photo-switch": "const u = on ? p?.photo_thumb_url : null;", "photo-original": "const u = on ? p?.photo_thumb_url : null;", "photo-http": "/^https:\\/\\//i.test(u.trim())" }[PT];
+  const to = { "photo-switch": "const u = p?.photo_thumb_url;", "photo-original": "const u = on ? (p?.photo_thumb_url || p?.photo_url) : null;", "photo-http": "u.trim().length > 0" }[PT];
+  if (!from || !layoutSrc.includes(from)) { console.error(`  !!  TEETH ${PT}: anchor not found — mutation NOT applied`); process.exit(2); }
+  layoutSrc = layoutSrc.replace(from, to);
+  console.log(`  !!  TEETH: ${PT} in a COPY of barLayout.js`);
+}
 const teethFile = resolve(SRC, "utils/__bar_layout_under_test.js");
 writeFileSync(teethFile, layoutSrc); tmp.push(teethFile);
 const A = await bundle(`export * from "./utils/__bar_layout_under_test.js";`, resolve(HERE, "__bar_layout_a.mjs"));
@@ -85,13 +95,19 @@ const A = await bundle(`export * from "./utils/__bar_layout_under_test.js";`, re
   check("A13 box colour stable per product and from the palette", A.productColor(p1) === A.productColor({ id: "prod-1" }) && A.BOX_PALETTE.includes(A.productColor(p1)));
   check("A14 a dark category colour is used; a light one (white text unreadable) falls back to the palette",
     A.productColor({ id: "z", pa_categories: { color: "#123456" } }) === "#123456" && A.BOX_PALETTE.includes(A.productColor({ id: "z", pa_categories: { color: "#fafafa" } })));
-  check("A15 picture = the product's own https photo_url (then image_url); anything else → none",
-    A.productPhoto({ photo_url: "https://x/p.jpg" }) === "https://x/p.jpg" && A.productPhoto({ image_url: "https://x/i.jpg" }) === "https://x/i.jpg"
-    && A.productPhoto({ photo_url: "javascript:alert(1)" }) === null && A.productPhoto({}) === null);
+  // A15 rewritten 2026-12-08: 303788e (PRODUCT PHOTOS) changed the rule — the THUMBNAIL only (never the multi-MB original
+  // photo_url / image_url), and only when the branch's photo switch is ON; anything not https → none.
+  const T = "https://x/t.webp";
+  check("A15 picture = the product's https photo_thumb_url ONLY when the switch is ON; never the original photo; switch OFF / non-https → none",
+    A.productPhoto({ photo_thumb_url: T }, true) === T && A.productPhoto({ photo_thumb_url: ` ${T} ` }, true) === T
+    && A.productPhoto({ photo_thumb_url: T }, false) === null && A.productPhoto({ photo_thumb_url: T }) === null
+    && A.productPhoto({ photo_url: "https://x/p.jpg", image_url: "https://x/i.jpg" }, true) === null
+    && A.productPhoto({ photo_thumb_url: "javascript:alert(1)" }, true) === null && A.productPhoto({ photo_thumb_url: "http://x/t.webp" }, true) === null
+    && A.productPhoto({}, true) === null && A.productPhoto(null, true) === null);
   check("A16 neutral icon by category: drinks → bottle, spirits → glass, food → plate",
     A.productIconKind({ pa_categories: { name: "Boissons" } }) === "bottle" && A.productIconKind({ pa_categories: { name: "Whisky" } }) === "glass" && A.productIconKind({ pa_categories: { name: "Grillades" } }) === "plate");
 }
-if (process.env.BAR_LAYOUT_TEETH) { console.log(`\nTEETH RUN: ${fails ? `RED as required (${fails} failed)` : "STILL GREEN — the check has no teeth"}\n`); process.exit(fails ? 0 : 1); }
+if (process.env.BAR_LAYOUT_TEETH || PT) { console.log(`\nTEETH RUN: ${fails ? `RED as required (${fails} failed)` : "STILL GREEN — the check has no teeth"}\n`); process.exit(fails ? 0 : 1); }
 
 // ── B + C. POSPage: New Sale identical; the embed ────────────────────────────────────────────
 console.log("\n── B. New Sale renders identically · C. the embed ──");
