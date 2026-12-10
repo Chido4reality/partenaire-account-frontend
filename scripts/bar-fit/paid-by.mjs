@@ -4,7 +4,8 @@
 // both apps (pos = New Sale, bill = a tab's bill on /bar) this asserts, after each tap:
 //   - Cash / Mobile Money / Bank → the line AND the button name that tender; Full Credit → "Credit" / "Crédit";
 //     Partial (after Mobile Money) → the paid part's tender, Mobile Money;
-//   - no text cut off: the "Paid by" row and the Confirm button do not overflow (scrollWidth ≤ clientWidth);
+//   - no text cut off: the "Paid by" row and the Confirm button do not overflow (scrollWidth ≤ clientWidth), the
+//     tender line sits inside the button, and Confirm keeps the one-line height (≤ 40 px: the pinned row never grows);
 //   - Confirm fully inside the viewport and on top; the page itself does not scroll;
 //   - WHAT IS SENT IS UNCHANGED: with Mobile Money chosen, Confirm posts POST /sales with payment_method
 //     "mobile_money" (the request is captured; the default stays cash: the first reading, before any tap, is Cash).
@@ -98,6 +99,8 @@ const READ = () => {
     button: btn ? btn.textContent.trim() : null,
     buttonWhole: !!btn && btn.scrollWidth <= btn.clientWidth + 1,
     buttonInView: !!btn && inView(btn), buttonOnTop: !!btn && onTop(btn), buttonBox: btn ? box(btn) : null, buttonSW: btn ? [btn.scrollWidth, btn.clientWidth] : null,
+    buttonH: btn ? Math.round(btn.getBoundingClientRect().height * 10) / 10 : null,
+    tender: btn && btn.querySelector(".pay-confirm-tender") ? (() => { const tr = btn.querySelector(".pay-confirm-tender").getBoundingClientRect(), br = btn.getBoundingClientRect(); return tr.left >= br.left - 0.5 && tr.right <= br.right + 0.5; })() : false,
     pageScroll: document.scrollingElement.scrollHeight - H,
   };
 };
@@ -150,7 +153,8 @@ try {
         const m = await page.evaluate(READ);
         check(`${tag} · ${what}: "${EN ? "Paid by" : "Payé par"}" = ${word}`, m.line === word, JSON.stringify({ line: m.line }));
         check(`${tag} · ${what}: Confirm = "${CONFIRM} · ${word}"`, m.button === `${CONFIRM} · ${word}`, JSON.stringify({ button: m.button }));
-        check(`${tag} · ${what}: nothing cut off (line whole, button text ${m.buttonSW && m.buttonSW.join("/")} px fits)`, m.lineWhole && m.buttonWhole, JSON.stringify({ lineWhole: m.lineWhole, sw: m.buttonSW }));
+        check(`${tag} · ${what}: nothing cut off (line whole, button text ${m.buttonSW && m.buttonSW.join("/")} px fits, tender line inside the button)`, m.lineWhole && m.buttonWhole && m.tender, JSON.stringify({ lineWhole: m.lineWhole, sw: m.buttonSW, tender: m.tender }));
+        check(`${tag} · ${what}: Confirm keeps the one-line height (${m.buttonH} px ≤ 40) — the pinned row does not grow`, m.buttonH != null && m.buttonH <= 40, String(m.buttonH));
         check(`${tag} · ${what}: Confirm fully on screen and on top; the line in view; the page does not scroll`, m.buttonInView && m.buttonOnTop && m.lineInView && m.pageScroll <= 0,
           JSON.stringify({ box: m.buttonBox, inView: m.buttonInView, onTop: m.buttonOnTop, lineInView: m.lineInView, page: m.pageScroll }));
       };
