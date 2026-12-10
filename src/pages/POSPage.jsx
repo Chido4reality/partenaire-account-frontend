@@ -2721,6 +2721,17 @@ export default function POSPage({ embed = null } = {}) {
   // bottom sheet without duplicating ~170 lines of JSX. All state,
   // handlers, and derived values are closed over from POSPage's
   // outer scope — same behavior as the previous inline render.
+  // PAID BY (Peter 2026-12-10, after VNT-20261210-0002 was recorded as Cash on the bar's phone): the chosen tender
+  // is named at Confirm — a line in the summary box and on the Confirm button — so a missed tap on the tender row
+  // shows BEFORE the sale is made. Display only: what is sent (payment_method) and the default (cash) are unchanged.
+  // Full Credit → "Credit"; Partial → the tender of the paid part. Not in cashier mode (the tender is the cashier's,
+  // chosen at /pay — the button there says "Send to cashier").
+  const paidByText = payMode === "credit" && !isDebtOnlyCart
+    ? (lang === "en" ? "Credit" : "Crédit")
+    : payMethod === "mobile_money" ? momoLabel(orgSettings.currency, lang === "en")
+    : payMethod === "bank" ? (lang === "en" ? "Bank" : "Banque")
+    : (lang === "en" ? "Cash" : "Espèces");
+
   const cartPaneInner = (
     <>
           <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg-elevated)" }}>
@@ -3129,6 +3140,12 @@ export default function POSPage({ embed = null } = {}) {
                       <span style={{ color: "#10b981" }}>{lang === "en" ? "Paid" : "Payé"}</span>
                       <strong style={{ color: "#10b981" }}>{formatMoney(paid, orgSettings.currency)}</strong>
                     </div>
+                    {!isCashierMode && (
+                      <div className="pay-paid-by" style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}>
+                        <span style={{ color: "var(--text-muted)" }}>{lang === "en" ? "Paid by" : "Payé par"}</span>
+                        <strong>{paidByText}</strong>
+                      </div>
+                    )}
                     {balance > 0 && !hasDebt && (
                       <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid var(--border)", marginTop: 3 }}>
                         <span style={{ color: "#f87171", fontWeight: 600 }}>{lang === "en" ? "Balance due" : "Reste"}</span>
@@ -3239,7 +3256,7 @@ export default function POSPage({ embed = null } = {}) {
                       ? (lang === "en" ? "Checking till…" : "Vérification caisse…")
                       : isCashierMode
                         ? `${t("send_to_cashier", lang)} →`
-                        : (lang === "en" ? "✓ Confirm" : "✓ Valider")}
+                        : `${lang === "en" ? "✓ Confirm" : "✓ Valider"} · ${paidByText}`}
                     successLabel={isCashierMode
                       ? (lang === "en" ? "✓ Sent!" : "✓ Envoyé !")
                       : (lang === "en" ? "✓ Sold!" : "✓ Vendu !")}
