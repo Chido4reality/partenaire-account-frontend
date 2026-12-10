@@ -2721,6 +2721,17 @@ export default function POSPage({ embed = null } = {}) {
   // bottom sheet without duplicating ~170 lines of JSX. All state,
   // handlers, and derived values are closed over from POSPage's
   // outer scope — same behavior as the previous inline render.
+  // PAID BY (Peter 2026-12-10, after VNT-20261210-0002 was recorded as Cash on the bar's phone): the chosen tender
+  // is named at Confirm — a line in the summary box and on the Confirm button — so a missed tap on the tender row
+  // shows BEFORE the sale is made. Display only: what is sent (payment_method) and the default (cash) are unchanged.
+  // Full Credit → "Credit"; Partial → the tender of the paid part. Not in cashier mode (the tender is the cashier's,
+  // chosen at /pay — the button there says "Send to cashier").
+  const paidByText = payMode === "credit" && !isDebtOnlyCart
+    ? (lang === "en" ? "Credit" : "Crédit")
+    : payMethod === "mobile_money" ? momoLabel(orgSettings.currency, lang === "en")
+    : payMethod === "bank" ? (lang === "en" ? "Bank" : "Banque")
+    : (lang === "en" ? "Cash" : "Espèces");
+
   const cartPaneInner = (
     <>
           <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg-elevated)" }}>
@@ -3129,6 +3140,12 @@ export default function POSPage({ embed = null } = {}) {
                       <span style={{ color: "#10b981" }}>{lang === "en" ? "Paid" : "Payé"}</span>
                       <strong style={{ color: "#10b981" }}>{formatMoney(paid, orgSettings.currency)}</strong>
                     </div>
+                    {!isCashierMode && (
+                      <div className="pay-paid-by" style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}>
+                        <span style={{ color: "var(--text-muted)" }}>{lang === "en" ? "Paid by" : "Payé par"}</span>
+                        <strong>{paidByText}</strong>
+                      </div>
+                    )}
                     {balance > 0 && !hasDebt && (
                       <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid var(--border)", marginTop: 3 }}>
                         <span style={{ color: "#f87171", fontWeight: 600 }}>{lang === "en" ? "Balance due" : "Reste"}</span>
@@ -3239,14 +3256,24 @@ export default function POSPage({ embed = null } = {}) {
                       ? (lang === "en" ? "Checking till…" : "Vérification caisse…")
                       : isCashierMode
                         ? `${t("send_to_cashier", lang)} →`
-                        : (lang === "en" ? "✓ Confirm" : "✓ Valider")}
+                        // PAID BY: two short lines, not one long one — the bar bill's row (Back + Print + Confirm)
+                        // has ~110-125 px for Confirm on a French phone / the 1024 side panel, and no one-line
+                        // "✓ Valider · <tender>" fits there (paid-by.mjs measured it). The text (and the accessible
+                        // name) stays "✓ Confirm · Mobile Money": the " · " is only visually hidden.
+                        : (<span className="pay-confirm-label" style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
+                            <span>{lang === "en" ? "✓ Confirm" : "✓ Valider"}</span>
+                            <span className="pay-confirm-tender" style={{ fontSize: 11, fontWeight: 600 }}>
+                              <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}> · </span>{paidByText}</span>
+                          </span>)}
                     successLabel={isCashierMode
                       ? (lang === "en" ? "✓ Sent!" : "✓ Envoyé !")
                       : (lang === "en" ? "✓ Sold!" : "✓ Vendu !")}
                     errorLabel={lang === "en" ? "✕ Failed" : "✕ Échec"}
                     onSuccessTimeout={() => setSheetOpen(false)}
                     className="btn btn-success"
-                    style={{ flex: 2, fontWeight: 700 }}
+                    // PAID BY: the two-line label keeps the old one-line height (39 px measured: 9 + 17 + 9 + 2 border) —
+                    // less padding, the same min-height for every phase, so the pinned row never grows
+                    style={{ flex: 2, fontWeight: 700, ...(tillModeKnown && !isCashierMode ? { paddingTop: 4, paddingBottom: 4, paddingLeft: 12, paddingRight: 12, minHeight: 39 } : {}) }}
                   />
                 </div>
               </div>
