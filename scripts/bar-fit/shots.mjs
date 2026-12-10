@@ -4,7 +4,8 @@
 // Per viewport: Home with 4 items in the cart, then table T1 with a 2-item round draft; on narrow
 // screens (cart = bottom sheet) also the sheet opened. Asserts: no horizontal overflow, no page or
 // <main> scroll, the cart/table panel fully inside the viewport with nothing cropped inside it, Hold +
-// Take payment visible and on top, names ≤ 2 lines with the price pill inside the box, compact header.
+// Take payment visible and on top, names ≤ 2 lines with the price pill inside the box, compact header
+// (phone < 600 px: > 30-character names may take 3 whole lines; header ≤ 13% — see PHONE_W below).
 // Output: docs/bar-fit/*.png + docs/bar-fit/results.json. Exit 1 on any failed assertion.
 // Run: node scripts/bar-fit/shots.mjs   (PW_MODULE / PW_CHROME override the Playwright + browser paths)
 import { createServer } from "node:http";
@@ -92,7 +93,7 @@ const MEASURE = ({ panelSel, buttons }) => {
     topH: (document.querySelector(".bar-top")?.getBoundingClientRect().height || 0), rowH: (document.querySelector(".bar-row")?.getBoundingClientRect().height || 0),
     cols: (() => { const g = document.querySelector(".bar-grid"); return g ? getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length : 0; })(),
     names: [...document.querySelectorAll(".bar-box")].map((b) => { const n = b.querySelector(".bar-box-name"), p = b.querySelector(".bar-box-price"); const lh = parseFloat(getComputedStyle(n).lineHeight) || 20;
-      const br = r(b), pr = p ? r(p) : null; return { text: n.textContent, lines: Math.round(r(n).height / lh), priceInside: !!pr && pr.left >= br.left - 1 && pr.right <= br.right + 1 && pr.top >= br.top - 1 && pr.bottom <= br.bottom + 1 && pr.width > 0 }; }),
+      const br = r(b), pr = p ? r(p) : null; return { text: n.textContent, xl: n.classList.contains("is-xlong"), whole: n.scrollHeight <= n.clientHeight + lh / 2, lines: Math.round(r(n).height / lh), priceInside: !!pr && pr.left >= br.left - 1 && pr.right <= br.right + 1 && pr.top >= br.top - 1 && pr.bottom <= br.bottom + 1 && pr.width > 0 }; }),
   };
   const panel = panelSel ? [...document.querySelectorAll(panelSel)].find((e) => r(e).width > 0) : null;
   if (panel) {
@@ -109,6 +110,17 @@ const MEASURE = ({ panelSel, buttons }) => {
   });
   return out;
 };
+
+// PHONE (< 600 px, barTheme.js @media (max-width:599px)) — Peter 2026-12-10, after fix list 2026-12-03:
+//  · names: ≤ 2 lines; a name > 30 characters (class is-xlong) may take a 3rd line there, and must then be shown WHOLE
+//    (fix list 12-03 #2: never cut). From 600 px up: ≤ 2 lines for every name, as before.
+//  · header (.bar-top): below 600 px it is TWO rows by design (the branch picker full width, then the Orders /
+//    Finished / Tabs / Set up grid) → limit 13% of the height (≈ 110 px at 844; measured 104). From 600 px up: 10%,
+//    as before. The tables row stays ≤ 10% everywhere.
+const PHONE_W = 600;
+const nameFits = (n, W) => n.lines <= 2 || (W < PHONE_W && n.xl && n.lines <= 3 && n.whole);
+const nameRule = (W) => (W < PHONE_W ? "≤ 2 lines (≤ 3 and whole for > 30 characters below 600 px)" : "≤ 2 lines");
+const topLimit = (W) => (W < PHONE_W ? 13 : 10);
 
 function assertAll(vp, tag, m, { panel = true, buttons = true, H }) {
   check(vp, `${tag}: no horizontal overflow (page ${m.pageScrollX}, main ${m.mainScrollX}, bar ${m.screenScrollX})`, m.pageScrollX <= 0 && m.mainScrollX <= 0 && (m.screenScrollX ?? 0) <= 0);
@@ -171,10 +183,10 @@ try {
     check(name, `Home: cart is ${sheetMode ? "the bottom sheet (narrow)" : "the side panel"} — expected ${W >= 900 ? "side panel" : "bottom sheet"}`, sheetMode === (W < 900));
     const expCols = W >= 1366 ? 4 : W >= 900 ? 3 : 2;
     check(name, `grid columns ${m.cols} (expected ${expCols})`, m.cols === expCols);
-    const badNames = m.names.filter((n) => n.lines > 2 || !n.priceInside);
-    check(name, `names ≤ 2 lines, price pill inside every box (${m.names.length} boxes)`, m.names.length > 0 && !badNames.length, JSON.stringify(badNames.slice(0, 3)));
-    const topPct = (m.topH / H) * 100, rowPct = (m.rowH / H) * 100;
-    check(name, `header ${Math.round(m.topH)}px (${topPct.toFixed(1)}%) + tables row ${Math.round(m.rowH)}px (${rowPct.toFixed(1)}%) compact (each ≤ 10%)`, topPct <= 10 && rowPct <= 10);
+    const badNames = m.names.filter((n) => !nameFits(n, W) || !n.priceInside);
+    check(name, `names ${nameRule(W)}, price pill inside every box (${m.names.length} boxes)`, m.names.length > 0 && !badNames.length, JSON.stringify(badNames.slice(0, 3)));
+    const topPct = (m.topH / H) * 100, rowPct = (m.rowH / H) * 100, topMax = topLimit(W);
+    check(name, `header ${Math.round(m.topH)}px (${topPct.toFixed(1)}%, ≤ ${topMax}%${W < PHONE_W ? " — two rows below 600 px: branch picker + buttons" : ""}) + tables row ${Math.round(m.rowH)}px (${rowPct.toFixed(1)}%, ≤ 10%) compact`, topPct <= topMax && rowPct <= 10);
     if (sheetMode) {
       // the existing strip → open the sheet; Take payment + Hold must be reachable in it
       await page.screenshot({ path: resolve(OUT, `${name}${UA_TAG}-home-strip.png`) });
@@ -197,8 +209,8 @@ try {
     m = await page.evaluate(MEASURE, { panelSel: ".bar-card", buttons: ["^(Send round|Envoyer la tournée)", "^(Bill|Addition)$"] }); m.W = W;
     await page.screenshot({ path: resolve(OUT, `${name}${UA_TAG}-table.png`) });
     assertAll(name, "Table T1", m, { H });
-    const badT = m.names.filter((n) => n.lines > 2 || !n.priceInside);
-    check(name, `Table: names ≤ 2 lines, price pill inside every box (${m.names.length} boxes, ${m.cols} columns)`, m.names.length > 0 && !badT.length, JSON.stringify(badT.slice(0, 3)));
+    const badT = m.names.filter((n) => !nameFits(n, W) || !n.priceInside);
+    check(name, `Table: names ${nameRule(W)}, price pill inside every box (${m.names.length} boxes, ${m.cols} columns)`, m.names.length > 0 && !badT.length, JSON.stringify(badT.slice(0, 3)));
     // T5: closed, waiting for payment, no shift → "Open a shift first" + Open shift + Take payment, all on screen
     await page.locator(".bar-pill", { hasText: "T5 ·" }).first().click();
     await page.waitForSelector(".bar-noshift", { timeout: 20000 });
