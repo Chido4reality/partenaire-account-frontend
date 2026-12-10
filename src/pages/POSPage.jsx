@@ -3256,14 +3256,24 @@ export default function POSPage({ embed = null } = {}) {
                       ? (lang === "en" ? "Checking till…" : "Vérification caisse…")
                       : isCashierMode
                         ? `${t("send_to_cashier", lang)} →`
-                        : `${lang === "en" ? "✓ Confirm" : "✓ Valider"} · ${paidByText}`}
+                        // PAID BY: two short lines, not one long one — the bar bill's row (Back + Print + Confirm)
+                        // has ~110-125 px for Confirm on a French phone / the 1024 side panel, and no one-line
+                        // "✓ Valider · <tender>" fits there (paid-by.mjs measured it). The text (and the accessible
+                        // name) stays "✓ Confirm · Mobile Money": the " · " is only visually hidden.
+                        : (<span className="pay-confirm-label" style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
+                            <span>{lang === "en" ? "✓ Confirm" : "✓ Valider"}</span>
+                            <span className="pay-confirm-tender" style={{ fontSize: 11, fontWeight: 600 }}>
+                              <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}> · </span>{paidByText}</span>
+                          </span>)}
                     successLabel={isCashierMode
                       ? (lang === "en" ? "✓ Sent!" : "✓ Envoyé !")
                       : (lang === "en" ? "✓ Sold!" : "✓ Vendu !")}
                     errorLabel={lang === "en" ? "✕ Failed" : "✕ Échec"}
                     onSuccessTimeout={() => setSheetOpen(false)}
                     className="btn btn-success"
-                    style={{ flex: 2, fontWeight: 700 }}
+                    // PAID BY: the two-line label keeps the old one-line height (39 px measured: 9 + 17 + 9 + 2 border) —
+                    // less padding, the same min-height for every phase, so the pinned row never grows
+                    style={{ flex: 2, fontWeight: 700, ...(tillModeKnown && !isCashierMode ? { paddingTop: 4, paddingBottom: 4, paddingLeft: 12, paddingRight: 12, minHeight: 39 } : {}) }}
                   />
                 </div>
               </div>
