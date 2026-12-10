@@ -204,9 +204,28 @@ try {
     await page.locator(".bar-pill", { hasText: "T1 ·" }).first().click();
     await page.waitForSelector(".bar-card .bar-total, .bar-card .bar-money", { timeout: 20000 });   // step 1.0: .bar-money when the server sends figures
     const tb = page.locator(".bar-box");
+    // PHONE (< 600 px, Peter 2026-12-10): a table opens on its TAB pane and the product grid is hidden (.bar-pane-off) —
+    // the real flow is "＋ Add items" (#bar-pane-grid) → tap products → back to the tab (#bar-pane-tab, "Next round · 2").
+    // The names are measured on the grid pane (where they are seen); the card + its buttons on the tab pane.
+    // From 600 px up both are side by side: unchanged, one measure.
+    let gridNames = null;
+    if (W < PHONE_W) {
+      await page.locator("#bar-pane-grid").click();
+      await page.waitForTimeout(400);
+      check(name, "Table T1 (phone): “＋ Add items” shows the product grid", await tb.nth(4).isVisible(), "");
+    }
     for (const i of [3, 4]) { await tb.nth(i).click(); await page.waitForTimeout(120); }
     await page.waitForTimeout(400);
+    if (W < PHONE_W) {
+      const g = await page.evaluate(MEASURE, { panelSel: ".bar-left", buttons: [] }); g.W = W;
+      await page.screenshot({ path: resolve(OUT, `${name}${UA_TAG}-table-grid.png`) });
+      assertAll(name, "Table T1 grid (phone)", g, { buttons: false, H });
+      gridNames = { names: g.names, cols: g.cols };
+      await page.locator("#bar-pane-tab").click();
+      await page.waitForTimeout(400);
+    }
     m = await page.evaluate(MEASURE, { panelSel: ".bar-card", buttons: ["^(Send round|Envoyer la tournée)", "^(Bill|Addition)$"] }); m.W = W;
+    if (gridNames) Object.assign(m, gridNames);
     await page.screenshot({ path: resolve(OUT, `${name}${UA_TAG}-table.png`) });
     assertAll(name, "Table T1", m, { H });
     const badT = m.names.filter((n) => !nameFits(n, W) || !n.priceInside);
