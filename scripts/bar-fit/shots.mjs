@@ -225,7 +225,11 @@ try {
       await page.locator("#bar-phone-next").click();
       await page.waitForTimeout(600);
     }
-    m = await page.evaluate(MEASURE, { panelSel: ".bar-card", buttons: ["^(Send round|Envoyer la tournée)", "^(Bill|Addition)$"] }); m.W = W;
+    // T1's round 2 is still waiting at the bar → the BLOCKED Bill button (BarPage.jsx bar-bill-blocked). Below 600 px it
+    // shows its reason instead of the word (bar-hint-phone, fix list 12-02 #7; aria-label stays "Bill — …"): exactly
+    // "⏳ Serve round 2 first" / "⏳ Servez d'abord la tournée 2" there. ≥ 600 px: "Bill" / "Addition", unchanged.
+    const billRe = W < PHONE_W ? "^⏳ (Serve round 2 first|Servez d'abord la tournée 2)$" : "^(Bill|Addition)$";
+    m = await page.evaluate(MEASURE, { panelSel: ".bar-card", buttons: ["^(Send round|Envoyer la tournée)", billRe] }); m.W = W;
     if (gridNames) Object.assign(m, gridNames);
     await page.screenshot({ path: resolve(OUT, `${name}${UA_TAG}-table.png`) });
     assertAll(name, "Table T1", m, { H });
