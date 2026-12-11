@@ -16,6 +16,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { useLangStore, useAuthStore } from "../store";
 import { rememberPaypalOrder } from "../utils/paypalPending"; // PAYPAL
+import { planStatusLine } from "../utils/planStatus"; // PLAN-STATUS-LINE
 import api, { formatDate } from "../utils/api";
 import { useCurrency } from "../utils/useCurrency";
 import { openWhatsApp } from "../utils/whatsapp";
@@ -83,6 +84,22 @@ export default function RequestActivationPage() {
     queryFn: () => api.get("/subscriptions/my-plan").then(r => r.data),
   });
   const pending = !!myPlanData?.data?.has_pending_request;
+  // PLAN-STATUS-LINE: current plan + until-when, from the same /my-plan payload.
+  const status = planStatusLine(myPlanData?.data, en);
+  const statusLine = status ? (
+    <div className={`plan-status-line plan-status-${status.kind}`} data-kind={status.kind} role="status"
+      style={{
+        marginBottom: 12, padding: "9px 12px", borderRadius: 10, fontSize: 14, fontWeight: 700, lineHeight: 1.45,
+        overflowWrap: "anywhere",
+        ...(status.kind === "paid"
+          ? { background: "rgba(34,197,94,0.12)", border: "1px solid rgba(34,197,94,0.45)", color: "#16a34a" }
+          : status.kind === "trial"
+          ? { background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.40)", color: "var(--text-primary)" }
+          : { background: "rgba(239,68,68,0.12)", border: "1px solid #ef4444", color: "#ef4444" }),
+      }}>
+      {status.kind === "paid" ? "✅ " : status.kind === "trial" ? "⏳ " : "⚠️ "}{status.text}
+    </div>
+  ) : null;
   const pendingPlanId = myPlanData?.data?.pending_plan_id || null;
 
   // MP-PROMO: the org's applied influencer code (first-period discount). The
@@ -207,7 +224,8 @@ export default function RequestActivationPage() {
 
   // ── Pending → don't allow duplicate submits ───────────────────────────────
   if (pending) {
-    return wrap(
+    return wrap(<>
+      {statusLine}
       <div className="card" style={{ textAlign: "center" }}>
         <div style={{ fontSize: 40, marginBottom: 12 }}>⏳</div>
         <div style={{ fontWeight: 700, fontSize: 18, marginBottom: 8 }}>
@@ -222,7 +240,7 @@ export default function RequestActivationPage() {
           {en ? "Refresh status" : "Actualiser le statut"}
         </button>
       </div>
-    );
+    </>);
   }
 
   if (plansLoading) return wrap(<div style={{ color: "var(--text-muted)" }}>{en ? "Loading plans…" : "Chargement…"}</div>);
@@ -230,7 +248,8 @@ export default function RequestActivationPage() {
 
   return wrap(
     <div>
-      <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 4 }}>{en ? "Choose your plan" : "Choisissez votre forfait"}</div>
+      {statusLine}
+      <div className="plan-page-heading" style={{ fontWeight: 800, fontSize: 20, marginBottom: 4 }}>{status ? status.heading : (en ? "Choose your plan" : "Choisissez votre forfait")}</div>
       <div style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 18, lineHeight: 1.55 }}>
         {en
           ? "Select a plan and pay securely with Flutterwave — you'll choose your payment method (card, mobile money, bank, USSD) on the next page. Your plan activates automatically once payment is confirmed."
