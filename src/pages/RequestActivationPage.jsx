@@ -15,6 +15,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { useLangStore, useAuthStore } from "../store";
+import { rememberPaypalOrder } from "../utils/paypalPending"; // PAYPAL
 import api, { formatDate } from "../utils/api";
 import { useCurrency } from "../utils/useCurrency";
 import { openWhatsApp } from "../utils/whatsapp";
@@ -134,6 +135,12 @@ export default function RequestActivationPage() {
   const discBadge = (d, saved) => !d ? null
     : (d.discount_type === "percent" ? `−${d.discount_value}%` : `−${fmt(saved)}`);
   const pendingPlan = plans.find(p => p.id === pendingPlanId);
+  // PAYPAL (2026-12-11): Cameroon (XAF) shops only — the server says so (paypal_available) and gives the EUR it would
+  // charge for this period at the fixed peg 655.957 FCFA = 1 €. NGN shops never see it.
+  const selDuration = Array.isArray(selected?.durations) ? selected.durations.find((d) => d.months === months) : null;
+  const totalEur = selDuration?.amount_eur || null;
+  const paypalOk = !!(selected?.paypal_available && totalEur);
+  const fmtEur = (v) => `≈ ${en ? String(v) : String(v).replace(".", ",")} €`;
 
   // PRIMARY — Flutterwave Standard Checkout. Backend creates the hosted payment
   // + a pending record and returns the link; we redirect. Activation happens via
@@ -147,6 +154,21 @@ export default function RequestActivationPage() {
       else toast.error(en ? "Could not start payment." : "Impossible de démarrer le paiement.");
     },
     onError: (e) => toast.error(e?.response?.data?.message || (en ? "Payment error" : "Erreur de paiement")),
+  });
+
+  // PAYPAL — the server creates the EUR order from the plan + duration (never a client amount); we go to PayPal's
+  // approve page. Back on ?pp_return=1 the app asks the server to capture (App.jsx); the webhook is the safety net.
+  const paypalMutation = useMutation({
+    mutationFn: () => api.post("/subscriptions/paypal/initiate", { plan_id: selected.id, months, lang: en ? "en" : "fr" }),
+    onSuccess: (res) => {
+      const d = res.data?.data;
+      if (d?.approve_url) { rememberPaypalOrder(d.order_id); window.location.href = d.approve_url; }
+      else toast.error(en ? "Could not start the PayPal payment." : "Impossible de démarrer le paiement PayPal.");
+    },
+    onError: (e) => {
+      const b = e?.response?.data || {};
+      toast.error((en ? b.message_en : b.message_fr) || b.message || (en ? "PayPal payment error" : "Erreur de paiement PayPal"));
+    },
   });
 
   // MP-ACTIVATION-WHATSAPP: pre-filled WhatsApp to the admin so the org just taps
@@ -305,6 +327,11 @@ export default function RequestActivationPage() {
             )}
           </span>
         </div>
+        {paypalOk && (
+          <div className="sub-total-eur" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4, textAlign: "right" }}>
+            {fmtEur(totalEur)} {en ? "with PayPal" : "avec PayPal"}
+          </div>
+        )}
         {selDiscount && totalOriginal > total && (
           <div style={{ fontSize: 11, color: "#34d399", marginTop: 6, textAlign: "right" }}>
             {en ? `You save ${fmt(totalOriginal - total)}` : `Vous économisez ${fmt(totalOriginal - total)}`}
@@ -411,6 +438,23 @@ export default function RequestActivationPage() {
           ? (en ? "⏳ Redirecting…" : "⏳ Redirection…")
           : (en ? `⚡ Pay with Flutterwave — ${fmt(total)}` : `⚡ Payer avec Flutterwave — ${fmt(total)}`)}
       </button>
+
+      {/* PAYPAL — Cameroon (XAF) only; charged in EUR at the fixed peg */}
+      {paypalOk && (
+        <div className="paypal-block" style={{ marginTop: 10 }}>
+          <button className="btn btn-block paypal-pay-btn" style={{ height: 48, fontWeight: 700, background: "#ffc439", color: "#111", border: "none", whiteSpace: "normal", lineHeight: 1.2 }}
+            disabled={!selected || paypalMutation.isPending || flwMutation.isPending} onClick={() => paypalMutation.mutate()}>
+            {paypalMutation.isPending
+              ? (en ? "⏳ Redirecting to PayPal…" : "⏳ Redirection vers PayPal…")
+              : (en ? `Pay with PayPal — ${fmtEur(totalEur)}` : `Payer avec PayPal — ${fmtEur(totalEur)}`)}
+          </button>
+          <div className="paypal-note" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6, lineHeight: 1.5, textAlign: "center" }}>
+            {en
+              ? `PayPal charges ${String(totalEur)} € (${fmt(total)} at 655.957 FCFA = 1 €). Your plan activates once PayPal confirms the payment.`
+              : `PayPal débite ${String(totalEur).replace(".", ",")} € (${fmt(total)} à 655,957 FCFA = 1 €). Votre forfait s'active dès que PayPal confirme le paiement.`}
+          </div>
+        </div>
+      )}
 
       {/* FALLBACK — manual / offline → admin approval */}
       <div style={{ marginTop: 16, textAlign: "center" }}>

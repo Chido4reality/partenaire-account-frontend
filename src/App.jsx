@@ -52,6 +52,7 @@ import HelpPage from "./pages/HelpPage"; // MP-HELP v1 — bundled offline in-ap
 import MyAccountPage from "./pages/MyAccountPage"; // change my own password — every role
 import MessagesPage from "./pages/MessagesPage"; // SUPPORT MESSAGING (Phase A) — owner ↔ Équipe Stenamo
 import { pendingPayment, confirmPayment } from "./utils/flwPending"; // FLW-PAY-FIX
+import { pendingPaypalOrder, capturePaypalOrder, paypalReturnParams, forgetPaypalOrder } from "./utils/paypalPending"; // PAYPAL
 import { isHiddenInWarehouse, effectiveWorkMode } from "./utils/workMode"; // WAREHOUSE MODE
 import { getApiBase } from "./utils/apiHost"; // ORANGE FALLBACK
 
@@ -495,6 +496,14 @@ export default function App() {
               qc.invalidateQueries({ queryKey: ["my-plan"] });   // v5 named key (the array form refetches everything)
             }
           });
+          // PAYPAL: the same for a PayPal order left in the system browser (the server captures + checks it).
+          const pp = isActive ? pendingPaypalOrder() : null;
+          if (pp) capturePaypalOrder(pp.order_id).then((s) => {
+            if (s === "approved") {
+              toast.success("✅ PayPal payment confirmed — plan upgraded / Paiement PayPal confirmé — plan mis à niveau", { duration: 6000 });
+              qc.invalidateQueries({ queryKey: ["my-plan"] });
+            }
+          });
         });
       } catch (_) { /* @capacitor/app not bundled on web; ignore */ }
     })();
@@ -543,6 +552,38 @@ export default function App() {
           // Refresh my-plan a few times to catch the activation either way.
           let n = 0;
           const iv = setInterval(() => { qc.invalidateQueries(["my-plan"]); if (++n >= 6) clearInterval(iv); }, 4000);
+        }
+      })();
+    })();
+
+    // PAYPAL (2026-12-11): back from PayPal (?pp_return=1&token=<order id>) → the SERVER captures and checks the order;
+    // ?pp_cancel=1 → nothing was charged. No params → retry an order this device left for (app re-opened). Strip the
+    // params so a refresh cannot re-trigger. Idempotent server-side (the webhook may also finish it).
+    (() => {
+      const ret = paypalReturnParams(window.location.search);
+      if (ret) window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      if (ret && ret.cancelled) {
+        forgetPaypalOrder();
+        toast("PayPal payment cancelled — nothing was charged / Paiement PayPal annulé — rien n'a été débité", { duration: 6000 });
+        return;
+      }
+      const pending = ret ? null : pendingPaypalOrder();
+      const orderId = (ret && ret.orderId) || (pending && pending.order_id);
+      if (!orderId) return;
+      if (ret) toast("⏳ Confirming your PayPal payment… / Confirmation du paiement PayPal…", { duration: 6000 });
+      (async () => {
+        try {
+          const s = await capturePaypalOrder(orderId);
+          if (s === "approved") {
+            toast.success("✅ PayPal payment confirmed — plan upgraded / Paiement PayPal confirmé — plan mis à niveau", { duration: 6000 });
+          } else if (ret && s === "not_paid_yet") {
+            toast("PayPal has not confirmed this payment — nothing was charged yet / PayPal n'a pas confirmé ce paiement — rien n'a encore été débité", { duration: 8000 });
+          } else if (ret && s !== "unknown") {
+            toast("⏳ PayPal payment is still being confirmed — your plan will update shortly / Paiement PayPal en cours de confirmation…", { duration: 7000 });
+          }
+        } finally {
+          let n = 0;
+          const iv = setInterval(() => { qc.invalidateQueries({ queryKey: ["my-plan"] }); if (++n >= 6) clearInterval(iv); }, 4000);
         }
       })();
     })();
