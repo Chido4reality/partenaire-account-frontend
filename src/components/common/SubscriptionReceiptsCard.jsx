@@ -11,7 +11,7 @@ import { openWhatsApp } from "../../utils/whatsapp";
 import { getApiBase } from "../../utils/apiHost"; // ORANGE FALLBACK: the current address
 const fmtDate = (d) => { if (!d) return "—"; const [y, m, day] = String(d).slice(0, 10).split("-"); return `${day}/${m}/${y}`; };
 const fmtMoney = (n, cur, en) => `${Math.round(Number(n) || 0).toLocaleString(en ? "en-US" : "fr-FR").replace(/ /g, " ")} ${cur}`;
-const METHOD = { flutterwave: "Flutterwave", campay: "Mobile Money", momo: "Mobile Money", mtn_momo: "MTN MoMo",
+const METHOD = { flutterwave: "Flutterwave", paypal: "PayPal", campay: "Mobile Money", momo: "Mobile Money", mtn_momo: "MTN MoMo",
   orange_money: "Orange Money", mobile_money: "Mobile Money", bank: null, cash: null };
 const methodLabel = (m, en) => m === "cash" ? (en ? "Cash" : "Espèces") : m === "bank" ? (en ? "Bank" : "Virement") : (METHOD[m] || m || "—");
 
