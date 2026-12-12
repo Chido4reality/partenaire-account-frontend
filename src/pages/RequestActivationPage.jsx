@@ -158,6 +158,7 @@ export default function RequestActivationPage() {
   const totalEur = selDuration?.amount_eur || null;
   const paypalOk = !!(selected?.paypal_available && totalEur);
   const fmtEur = (v) => `≈ ${en ? String(v) : String(v).replace(".", ",")} €`;
+  const anyPaypal = plans.some((p) => p && p.paypal_available);
 
   // PRIMARY — Flutterwave Standard Checkout. Backend creates the hosted payment
   // + a pending record and returns the link; we redirect. Activation happens via
@@ -251,9 +252,14 @@ export default function RequestActivationPage() {
       {statusLine}
       <div className="plan-page-heading" style={{ fontWeight: 800, fontSize: 20, marginBottom: 4 }}>{status ? status.heading : (en ? "Choose your plan" : "Choisissez votre forfait")}</div>
       <div style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 18, lineHeight: 1.55 }}>
-        {en
-          ? "Select a plan and pay securely with Flutterwave — you'll choose your payment method (card, mobile money, bank, USSD) on the next page. Your plan activates automatically once payment is confirmed."
-          : "Sélectionnez un forfait et payez en toute sécurité avec Flutterwave — vous choisirez votre moyen de paiement (carte, mobile money, banque, USSD) à l'étape suivante. Votre plan s'active automatiquement après confirmation."}
+        {/* PAYPAL-INTRO (2026-12-12): name PayPal only where the server offers it (CM/XAF); NG keeps the old text. */}
+        {anyPaypal
+          ? (en
+            ? "Select a plan and pay securely with Flutterwave or PayPal — with Flutterwave you'll choose your payment method (card, mobile money, bank, USSD) on the next page. Your plan activates automatically once payment is confirmed."
+            : "Sélectionnez un forfait et payez en toute sécurité avec Flutterwave ou PayPal — avec Flutterwave, vous choisirez votre moyen de paiement (carte, mobile money, banque, USSD) à l'étape suivante. Votre plan s'active automatiquement après confirmation.")
+          : (en
+            ? "Select a plan and pay securely with Flutterwave — you'll choose your payment method (card, mobile money, bank, USSD) on the next page. Your plan activates automatically once payment is confirmed."
+            : "Sélectionnez un forfait et payez en toute sécurité avec Flutterwave — vous choisirez votre moyen de paiement (carte, mobile money, banque, USSD) à l'étape suivante. Votre plan s'active automatiquement après confirmation.")}
       </div>
 
       {/* Plan cards — Lite / Pro / Pro Plus, consistent UI, country-aware price */}
