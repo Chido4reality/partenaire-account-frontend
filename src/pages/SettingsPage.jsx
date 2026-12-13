@@ -850,7 +850,7 @@ export default function SettingsPage() {
       {/* ══ LOCATIONS TAB ══════════════════════════════════════════════════════ */}
       {tab === "locations" && (
         <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 8 }}>
             <div>
               <div style={{ fontWeight: 600, fontSize: 15 }}>{lang === "en" ? "Your Warehouses & Shops" : "Vos Magasins & Boutiques"}</div>
               <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>{lang === "en" ? "Manage your selling locations and warehouses" : "Gérez vos emplacements de vente et entrepôts"}</div>
@@ -867,12 +867,14 @@ export default function SettingsPage() {
               // GOODS-BUFFER: the system location — shown, but never active, edited or removed.
               const isBuffer = isGoodsBuffer(loc);
               return (
-                <div key={loc.id} style={{ background: "var(--bg-card)", border: `1px solid ${isActive ? "var(--brand)" : "var(--border)"}`, borderRadius: 12, padding: "16px 20px", display: "flex", alignItems: "center", gap: 16 }}>
+                // SETTINGS-FIT (2026-12-13): on a phone the actions (Set active + Show product photos + Edit) wrap under the
+                // name instead of pushing the card — and the whole page — wider than the screen (vc126 bug, ~390 px).
+                <div key={loc.id} data-loc-card={loc.id} style={{ background: "var(--bg-card)", border: `1px solid ${isActive ? "var(--brand)" : "var(--border)"}`, borderRadius: 12, padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ width: 40, height: 40, borderRadius: 10, background: loc.type === "warehouse" ? "rgba(251,197,3,0.15)" : "rgba(16,185,129,0.15)", color: loc.type === "warehouse" ? "var(--brand-light)" : "#34d399", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 16, flexShrink: 0 }}>
                     {locationInitial(loc, lang)}
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{locationLabel(loc, lang)}</div>
+                  <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                    <div data-loc-name style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{locationLabel(loc, lang)}</div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", gap: 10, marginTop: 2, flexWrap: "wrap" }}>
                       <span style={{ background: loc.type === "warehouse" ? "rgba(251,197,3,0.12)" : "rgba(16,185,129,0.12)", color: loc.type === "warehouse" ? "var(--brand-light)" : "#34d399", padding: "1px 8px", borderRadius: 8, fontSize: 11, fontWeight: 600 }}>{locationTypeLabel(loc, lang)}</span>
                       {isBuffer && <span>{lang === "en" ? "Goods land here on release · not a selling location" : "La marchandise arrive ici à la libération · pas un lieu de vente"}</span>}
@@ -880,7 +882,7 @@ export default function SettingsPage() {
                       {loc.phone && <span>{loc.phone}</span>}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <div data-loc-actions style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
                     {isBuffer ? null : isActive ? (
                       <span style={{ fontSize: 11, background: "rgba(16,185,129,0.15)", color: "#34d399", padding: "4px 12px", borderRadius: 20, fontWeight: 600 }}>✓ {lang === "en" ? "Active" : "Actif"}</span>
                     ) : (
