@@ -7,7 +7,7 @@ import { useEffect, useState, Component } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQuery, onlineManager } from "@tanstack/react-query";
 import { Toaster, toast } from "react-hot-toast";
-import { useAuthStore, useOfflineStore } from "./store";
+import { useAuthStore, useOfflineStore, useLangStore } from "./store";
 import api from "./utils/api";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -53,6 +53,8 @@ import MyAccountPage from "./pages/MyAccountPage"; // change my own password —
 import MessagesPage from "./pages/MessagesPage"; // SUPPORT MESSAGING (Phase A) — owner ↔ Équipe Stenamo
 import { pendingPayment, confirmPayment } from "./utils/flwPending"; // FLW-PAY-FIX
 import { pendingPaypalOrder, capturePaypalOrder, paypalReturnParams, forgetPaypalOrder } from "./utils/paypalPending"; // PAYPAL
+import { PAY_RETURN_PATH, parsePayReturnUrl, finishPayReturn, payReturnMessage } from "./utils/payReturn"; // PAY-RETURN
+import PayReturnPage from "./pages/PayReturnPage"; // PAY-RETURN: public browser fallback for app payers
 import { isHiddenInWarehouse, effectiveWorkMode } from "./utils/workMode"; // WAREHOUSE MODE
 import { getApiBase } from "./utils/apiHost"; // ORANGE FALLBACK
 
@@ -480,7 +482,7 @@ export default function App() {
     // the stale pre-order badge until the next scheduled poll (60-90s later, or
     // never if Android had throttled the backgrounded WebView's timers). Native
     // only — the web/PWA already gets this via refetchOnWindowFocus.
-    let _appStateHandle;
+    let _appStateHandle, _appUrlHandle;
     (async () => {
       try {
         const { Capacitor } = await import("@capacitor/core");
@@ -505,6 +507,24 @@ export default function App() {
             }
           });
         });
+        // PAY-RETURN (2026-12-13): the Android App Link — PayPal / Flutterwave send the app's payer to
+        // https://<site>/pay-return?…; Android opens THIS app with that URL (appUrlOpen while running, the launch
+        // URL after a cold start). Confirm it here on the server (idempotent) and tell the payer, in their language.
+        const onPayReturnUrl = (url) => {
+          const ret = parsePayReturnUrl(url);
+          if (!ret) return;
+          const en = useLangStore.getState().lang === "en";
+          toast.loading(en ? "⏳ Confirming your payment…" : "⏳ Confirmation de votre paiement…", { id: "mp-pay-return" });
+          finishPayReturn(ret).then((s) => {
+            const msg = payReturnMessage(s, ret.kind, en);
+            if (s === "approved") toast.success(msg, { id: "mp-pay-return", duration: 7000 });
+            else toast(msg, { id: "mp-pay-return", duration: 8000 });
+            let n = 0;
+            const iv = setInterval(() => { qc.invalidateQueries({ queryKey: ["my-plan"] }); if (++n >= 6) clearInterval(iv); }, 4000);
+          });
+        };
+        _appUrlHandle = await CapApp.addListener("appUrlOpen", ({ url }) => onPayReturnUrl(url));
+        try { const launch = await CapApp.getLaunchUrl(); if (launch && launch.url) onPayReturnUrl(launch.url); } catch (_) { /* no launch URL */ }
       } catch (_) { /* @capacitor/app not bundled on web; ignore */ }
     })();
 
@@ -524,6 +544,7 @@ export default function App() {
     // it's safe even if the webhook also fires. Strip the params so a refresh
     // can't re-trigger.
     (() => {
+      if (window.location.pathname === PAY_RETURN_PATH) return;   // PAY-RETURN: PayReturnPage owns that page
       const params = new URLSearchParams(window.location.search);
       // FLW-PAY-FIX: no ?flw_tx (e.g. the app re-opened after paying in the system browser) →
       // fall back to the payment this device left for, if any.
@@ -560,6 +581,7 @@ export default function App() {
     // ?pp_cancel=1 → nothing was charged. No params → retry an order this device left for (app re-opened). Strip the
     // params so a refresh cannot re-trigger. Idempotent server-side (the webhook may also finish it).
     (() => {
+      if (window.location.pathname === PAY_RETURN_PATH) return;   // PAY-RETURN: PayReturnPage owns that page
       const ret = paypalReturnParams(window.location.search);
       if (ret) window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
       if (ret && ret.cancelled) {
@@ -621,6 +643,7 @@ export default function App() {
       window.removeEventListener("offline", handleOffline);
       try { _netHandle?.remove?.(); } catch (_) { /* ignore */ }
       try { _appStateHandle?.remove?.(); } catch (_) { /* ignore */ }
+      try { _appUrlHandle?.remove?.(); } catch (_) { /* ignore */ }
     };
   }, []);
 
@@ -639,6 +662,8 @@ export default function App() {
         <Routes>
           <Route path="/login"    element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          {/* PAY-RETURN (2026-12-13): an app payer back from PayPal / Flutterwave in the browser — public, no login. */}
+          <Route path={PAY_RETURN_PATH} element={<PayReturnPage />} />
           {/* LEARN: /learn is static (public/learn.html); this only catches a stale shell. */}
           <Route path="/learn/*"  element={<LearnBounce />} />
           <Route path="/learn.html" element={<LearnBounce />} />

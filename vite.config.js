@@ -56,7 +56,7 @@ export default defineConfig({
         // LEARN: the public lessons page is its own small static file, always fetched fresh.
         globIgnores: ["**/admin.html", "**/admin-manifest.json", "**/sw-admin.js", "**/learn.html", "**/order.html"],
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api/, /^\/admin/, /^\/privacy/, /^\/suppression-compte/, /^\/learn/, /^\/order/],
+        navigateFallbackDenylist: [/^\/api/, /^\/admin/, /^\/privacy/, /^\/suppression-compte/, /^\/learn/, /^\/order/, /^\/\.well-known/],
         runtimeCaching: [
           {
             // API is NEVER cached — pass straight to network so the axios

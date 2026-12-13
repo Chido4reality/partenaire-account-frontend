@@ -1,0 +1,22 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.partenaire.monpartenaire",
+      "sha256_cert_fingerprints": [
+        "18:87:82:49:6C:45:B9:9F:B2:CD:6A:56:89:A7:DB:F1:53:57:80:64:70:B5:17:C6:B4:6F:38:CB:FE:6C:76:D7"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.partenaire.monpartenaire.staging",
+      "sha256_cert_fingerprints": [
+        "18:87:82:49:6C:45:B9:9F:B2:CD:6A:56:89:A7:DB:F1:53:57:80:64:70:B5:17:C6:B4:6F:38:CB:FE:6C:76:D7"
+      ]
+    }
+  }
+]

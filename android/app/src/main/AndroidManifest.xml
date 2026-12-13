@@ -28,6 +28,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- PAY-RETURN (2026-12-13): Android App Link. PayPal / Flutterwave send the app's payer back to
+                 https://<site>/pay-return?…; with the site's /.well-known/assetlinks.json verified, Android opens
+                 THIS app (App.jsx appUrlOpen) instead of the browser. Unverified → the browser page /pay-return. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="pos.partenairedozie.com" />
+                <data android:host="staging.stenamo.com" />
+                <data android:pathPrefix="/pay-return" />
+            </intent-filter>
+
         </activity>
 
         <provider
