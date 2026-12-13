@@ -6,7 +6,7 @@
 //   2. the wiring: AndroidManifest App Link (autoVerify, https, pos + staging hosts, /pay-return), assetlinks.json (both
 //      packages, the upload-key fingerprint, valid JSON), vercel.json serves /.well-known (not index.html), the SW
 //      denylist, App.jsx route + appUrlOpen + launch URL + the two mount handlers skip /pay-return.
-// Teeth: PR_TEETH=1 the manifest filter without autoVerify · 2 assetlinks without the staging package ·
+// Teeth: PR_TEETH=1 the manifest filter without autoVerify · 2 assetlinks without the staging package · 5 the Play app-signing key missing from the prod package ·
 //        3 parsePayReturnUrl accepts any path · 4 a PayPal cancel still captures
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
@@ -94,13 +94,17 @@ check("manifest: the launcher filter is still there, the activity stays singleTa
 
 let links = read("public/.well-known/assetlinks.json");
 if (TEETH === "2") links = JSON.stringify(JSON.parse(links).filter((s) => !s.target.package_name.endsWith(".staging")));
+if (TEETH === "5") links = JSON.stringify(JSON.parse(links).map((s) => ({ ...s, target: { ...s.target, sha256_cert_fingerprints: s.target.sha256_cert_fingerprints.filter((x) => !x.startsWith("09:AC")) } })));
 let L = null; try { L = JSON.parse(links); } catch { /* invalid */ }
 const UPLOAD = "18:87:82:49:6C:45:B9:9F:B2:CD:6A:56:89:A7:DB:F1:53:57:80:64:70:B5:17:C6:B4:6F:38:CB:FE:6C:76:D7";
+// Play App Signing is enrolled: users get the app re-signed by Google (app-signing key) — the PROD package needs that one too.
+const PLAY = "09:AC:51:73:C2:A0:BA:1F:FA:DB:21:A4:91:56:FA:8A:3C:DE:77:E6:D0:D4:44:19:1F:B5:5E:FA:D7:FB:70:B4";
 const pk = (name) => (L || []).find((s) => s.target?.package_name === name);
 const fpOk = (s) => s && s.relation?.includes("delegate_permission/common.handle_all_urls") && s.target.namespace === "android_app"
   && s.target.sha256_cert_fingerprints.every((f) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f)) && s.target.sha256_cert_fingerprints.includes(UPLOAD);
 check("assetlinks.json: valid JSON; prod + staging packages; handle_all_urls; the upload-key fingerprint; every fingerprint well-formed",
   Array.isArray(L) && fpOk(pk("com.partenaire.monpartenaire")) && fpOk(pk("com.partenaire.monpartenaire.staging")), links.slice(0, 200));
+check("assetlinks.json: the prod package also lists the Play app-signing key (what Play-installed phones carry)", !!pk("com.partenaire.monpartenaire")?.target.sha256_cert_fingerprints.includes(PLAY), links.slice(0, 300));
 
 const vercel = JSON.parse(read("vercel.json"));
 const spa = new RegExp("^" + vercel.rewrites.at(-1).source + "$");
