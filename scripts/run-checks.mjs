@@ -115,6 +115,7 @@ const CHECKS = [
   // ORANGE STEP 3a: the web on the prod sites calls the same-site /api; the APK keeps its direct address.
   ["api-base", "scripts/api-base-check.mjs", "web on book./pos. → same-site /api; Android, staging, previews, dev keep their built address; one place decides; learn.html same rule; 20 s first attempt only via the proxy"],
   ["fh-portal-render", "scripts/fh-portal-render-check.mjs", "the Family sections RENDER against the real inline script: no 'Active' on a blocked child, no Approve the server would refuse"],
+  ["pay-return",    "scripts/pay-return-check.mjs", "PAY-RETURN: the app payer comes back through /pay-return — App Link (manifest + assetlinks.json + vercel.json) or the public browser page; the right confirm call per provider"],
 ];
 
 const results = [];
