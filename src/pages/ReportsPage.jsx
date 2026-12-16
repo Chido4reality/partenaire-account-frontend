@@ -3,6 +3,8 @@ import { useDrawerMask, DrawerRevealButton } from "../components/common/DrawerMa
 import { locationLabel, locationNameLabel } from "../utils/locations"; // GOODS-BUFFER: location names follow the app language
 import HelpButton from "../components/common/HelpButton";
 import CashierOversightTab from "../components/CashierOversightTab"; // MP-CASHIER-OVERSIGHT
+import VatReportTab from "../components/VatReportTab"; // VAT PHASE 1
+import { useTaxSettings } from "../utils/useTaxSettings"; // VAT PHASE 1
 import { useOfflineCachedQuery } from "../utils/offlineQuery";
 import toast from "react-hot-toast";
 import { useLangStore, useAuthStore, useSettingsStore } from "../store";
@@ -110,6 +112,9 @@ export default function ReportsPage() {
     setBlockExpanded(prev => ({ ...prev, [key]: typeof next === "boolean" ? next : !prev[key] }));
 
   const fmt = useCurrency();
+  // VAT PHASE 1: the VAT tab appears once the shop has a VAT rate (on now, or on before — past VAT stays reachable)
+  const taxSettings = useTaxSettings();
+  const vatTab = !!(taxSettings && taxSettings.tax_available !== false && (taxSettings.tax_enabled || Number(taxSettings.tax_rate_bp) > 0));
   // HIDE THE CASH AMOUNT (every device): the Daily Ledger SHIFTS + DRAWER blocks, the drawer
   // summary, and the drawer lines of the shared text / CSV read ••••• until the viewer
   // re-enters their password. Day flow (sales) is not a drawer figure and stays visible.
@@ -501,6 +506,7 @@ export default function ReportsPage() {
     { key: "products",    en: "Top Products",    fr: "Meilleurs produits" },
     { key: "debts",       en: "Debt Report",     fr: "Rapport crédits" },
     { key: "returns",     en: "Returns",         fr: "Retours" },
+    ...(vatTab ? [{ key: "vat", en: "VAT", fr: "TVA" }] : []),   // VAT PHASE 1
     // MP-CASHIER-OVERSIGHT: shown only where the workflow is actually in use.
     // A tab that is permanently empty for a direct-only shop is noise, and the
     // whole placement argument was that an oversight surface nobody opens is
@@ -1351,6 +1357,12 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+      {tab === "vat" && (
+        <div>
+          <DateFilter />
+          <VatReportTab from={from} to={to} locationId={repLoc || null} lang={lang} />
         </div>
       )}
       {tab === "cashier" && (

@@ -20,6 +20,7 @@
 import { currencySymbol } from "./currency";
 import { t } from "./i18n";
 import { advertLines, showDownloadQr, downloadQrCaptionLines } from "./receiptExtras";
+import { vatLineLabel, taxNumberLine } from "./vat"; // VAT PHASE 1
 
 function esc(s) {
   return String(s == null ? "" : s)
@@ -28,6 +29,11 @@ function esc(s) {
 function money(n) {
   return Math.round(Number(n) || 0).toLocaleString("en-US").replace(/,/g, " ");
 }
+// VAT PHASE 1: `vat` = saleVat(sale, org) — { rate_bp, amount } only when the SALE recorded VAT (and the shop shows it),
+// else null and every layout is exactly as before. Price includes VAT: the TOTAL is unchanged; the VAT line sits under it.
+function vatRowText(vat, org, lang) { return vat ? vatLineLabel(org, vat.rate_bp, lang === "en" ? "en" : "fr") : ""; }
+function taxNoText(vat, org, lang) { return vat ? taxNumberLine(org, lang === "en" ? "en" : "fr") : ""; }
+
 function factureDate(sd) {
   if (sd && /^\d{4}-\d{2}-\d{2}/.test(sd)) { const [y, m, d] = String(sd).slice(0, 10).split("-"); return `${d}-${m}-${y}`; }
   const d = new Date(); const p = (n) => String(n).padStart(2, "0");
@@ -51,7 +57,7 @@ function soldDateNoteLine(lang, soldDateNote, soldDateNoteByName) {
 // org: { logo_url, name, slogan, address, city, country, phone, whatsapp_number,
 //        email, currency, receipt_footer }  (empty fields are skipped)
 // items: [{ name, quantity, unit_price }]   (debt lines: pass quantity 1, unit_price = amount)
-export function buildFactureHtml({ org = {}, lang = "fr", saleNumber = "", saleDate = "", customerName, cashierName, items = [], discountTotal = 0, qrDataUrl = "", barcodeDataUrl = "", codeStyle = "qr", downloadQrDataUrl = "", soldDateNote = "", soldDateNoteByName = "" }) {
+export function buildFactureHtml({ org = {}, lang = "fr", saleNumber = "", saleDate = "", customerName, cashierName, items = [], discountTotal = 0, qrDataUrl = "", barcodeDataUrl = "", codeStyle = "qr", downloadQrDataUrl = "", soldDateNote = "", soldDateNoteByName = "", vat = null }) {
   const currency = esc(currencySymbol(org.currency));   // XAF -> FCFA, etc.
   const footer = org.receipt_footer || "";
 
@@ -64,6 +70,7 @@ export function buildFactureHtml({ org = {}, lang = "fr", saleNumber = "", saleD
   const tel = [org.phone, org.whatsapp_number].filter(Boolean).map(esc).join(" / ");
   if (tel)          lh.push(`<div class="center small">Tél: ${tel}</div>`);
   if (org.email)    lh.push(`<div class="center small">E-mail: ${esc(org.email)}</div>`);
+  if (taxNoText(vat, org, lang)) lh.push(`<div class="center small">${esc(taxNoText(vat, org, lang))}</div>`);   // VAT PHASE 1
 
   let grand = 0;
   const rows = (items || []).map((i) => {
@@ -141,7 +148,8 @@ export function buildFactureHtml({ org = {}, lang = "fr", saleNumber = "", saleD
       ? `<div class="total" style="font-weight:normal;font-size:12px">${lang === "en" ? "Subtotal" : "Sous-total"}: ${money(grand)} ${currency}</div>
          <div class="total" style="font-weight:normal;font-size:12px">${lang === "en" ? "Discount" : "Remise"}: −${money(discountTotal)} ${currency}</div>
          <div class="total">TOTAL: ${money(grand - Number(discountTotal))} ${currency}</div>`
-      : `<div class="total">TOTAL: ${money(grand)} ${currency}</div>`}
+      : `<div class="total">TOTAL: ${money(grand)} ${currency}</div>`}${vat ? `
+    <div class="total" style="font-weight:normal;font-size:12px">${esc(vatRowText(vat, org, lang))}: ${money(vat.amount)} ${currency}</div>` : ""}
     ${footer ? `<div class="footer">${esc(footer)}</div>` : ""}
     ${soldDateNote ? `<div class="small" style="margin-top:8px;padding:5px 7px;border:1px solid #000">${soldDateNoteLine(lang, soldDateNote, soldDateNoteByName)}</div>` : ""}
     <div class="arrete">Arrêtée la présente facture à la somme de : ________________________________</div>
@@ -170,7 +178,7 @@ export function buildFactureHtml({ org = {}, lang = "fr", saleNumber = "", saleD
 // window.open()-spawned windows can't be reliably closed on Android WebView
 // (window.close() is a no-op), which left an uncloseable layer over the app.
 // All styles are scoped under .mp-fac so nothing leaks to the host app.
-export function buildFactureInner({ org = {}, lang = "fr", saleNumber = "", saleDate = "", customerName, cashierName, items = [], discountTotal = 0, qrDataUrl = "", barcodeDataUrl = "", codeStyle = "qr", downloadQrDataUrl = "", soldDateNote = "", soldDateNoteByName = "" }) {
+export function buildFactureInner({ org = {}, lang = "fr", saleNumber = "", saleDate = "", customerName, cashierName, items = [], discountTotal = 0, qrDataUrl = "", barcodeDataUrl = "", codeStyle = "qr", downloadQrDataUrl = "", soldDateNote = "", soldDateNoteByName = "", vat = null }) {
   const currency = esc(currencySymbol(org.currency));
   const footer = org.receipt_footer || "";
 
@@ -183,6 +191,7 @@ export function buildFactureInner({ org = {}, lang = "fr", saleNumber = "", sale
   const tel = [org.phone, org.whatsapp_number].filter(Boolean).map(esc).join(" / ");
   if (tel)          lh.push(`<div class="center small">Tél: ${tel}</div>`);
   if (org.email)    lh.push(`<div class="center small">E-mail: ${esc(org.email)}</div>`);
+  if (taxNoText(vat, org, lang)) lh.push(`<div class="center small">${esc(taxNoText(vat, org, lang))}</div>`);   // VAT PHASE 1
 
   let grand = 0;
   const rows = (items || []).map((i) => {
@@ -229,7 +238,8 @@ export function buildFactureInner({ org = {}, lang = "fr", saleNumber = "", sale
       ? `<div class="total" style="font-weight:normal;font-size:12px">${lang === "en" ? "Subtotal" : "Sous-total"}: ${money(grand)} ${currency}</div>
          <div class="total" style="font-weight:normal;font-size:12px">${lang === "en" ? "Discount" : "Remise"}: −${money(discountTotal)} ${currency}</div>
          <div class="total">TOTAL: ${money(grand - Number(discountTotal))} ${currency}</div>`
-      : `<div class="total">TOTAL: ${money(grand)} ${currency}</div>`}
+      : `<div class="total">TOTAL: ${money(grand)} ${currency}</div>`}${vat ? `
+    <div class="total" style="font-weight:normal;font-size:12px">${esc(vatRowText(vat, org, lang))}: ${money(vat.amount)} ${currency}</div>` : ""}
     ${footer ? `<div class="footer">${esc(footer)}</div>` : ""}
     ${soldDateNote ? `<div class="small" style="margin-top:8px;padding:5px 7px;border:1px solid #000">${soldDateNoteLine(lang, soldDateNote, soldDateNoteByName)}</div>` : ""}
     <div class="arrete">Arrêtée la présente facture à la somme de : ________________________________</div>
@@ -265,6 +275,7 @@ export function buildThermalReceipt({
   downloadQrDataUrl = "", // MP-RECEIPT-DOWNLOAD-QR: app-download QR in the advert
   soldDateNote = "", soldDateNoteByName = "", // MP-SOLD-DATE-NOTE
   notPaidBanner = null, // PRINT BILL: ["ADDITION - NON PAYE", "T2 · Bonaberri"] under the letterhead
+  vat = null, // VAT PHASE 1: { rate_bp, amount } when the sale recorded VAT
 } = {}) {
   const en = lang === "en";
   const W = (Number(widthMm) === 80) ? 80 : 58;
@@ -296,6 +307,7 @@ export function buildThermalReceipt({
   if (addr)       head.push(`<div class="ctr sm">${addr}</div>`);
   const tel = [org.phone, org.whatsapp_number].filter(Boolean).map(esc).join(" / ");
   if (tel)        head.push(`<div class="ctr sm">${en ? "Tel" : "Tél"}: ${tel}</div>`);
+  if (taxNoText(vat, org, lang)) head.push(`<div class="ctr sm">${esc(taxNoText(vat, org, lang))}</div>`);   // VAT PHASE 1
 
   const meta = [];
   meta.push(`<div class="row sm"><span>N°</span><span class="r">${esc(saleNumber || "—")}</span></div>`);
@@ -316,6 +328,7 @@ export function buildThermalReceipt({
     totals.push(`<div class="row sm"><span>${en ? "Discount" : "Remise"}</span><span class="r">−${money(disc)} ${currency}</span></div>`);
   }
   totals.push(`<div class="row b big"><span>TOTAL</span><span class="r">${money(total)} ${currency}</span></div>`);
+  if (vat) totals.push(`<div class="row sm"><span>${esc(vatRowText(vat, org, lang))}</span><span class="r">${money(vat.amount)} ${currency}</span></div>`);   // VAT PHASE 1
   if (paid != null) totals.push(`<div class="row"><span>${en ? "Paid" : "Payé"}</span><span class="r">${money(paid)} ${currency}</span></div>`);
   if (balance != null && balance > 0) totals.push(`<div class="row b"><span>${en ? "Balance due" : "Reste à payer"}</span><span class="r">${money(balance)} ${currency}</span></div>`);
   if (change > 0) totals.push(`<div class="row"><span>${en ? "Change" : "Monnaie"}</span><span class="r">${money(change)} ${currency}</span></div>`);

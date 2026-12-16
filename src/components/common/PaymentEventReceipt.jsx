@@ -38,6 +38,7 @@ import toast from "react-hot-toast";
 // MP-BT-THERMAL: direct Bluetooth (Classic SPP) ESC/POS printing.
 import { isBtPrintSupported, getSavedPrinter, saveSavedPrinter, listPairedPrinters, printSaleViaBluetooth } from "../../utils/btPrint";
 import { SHOP_TZ } from "../../utils/shopTime";
+import { saleVat, vatLineLabel, taxNumberLine } from "../../utils/vat"; // VAT PHASE 1
 
 // MP-VOID-PARTIAL-COMMIT-FIX: scoped error boundary so a render
 // crash in the receipt (bad payload shape, missing field, etc.)
@@ -274,6 +275,9 @@ function buildBodyLines(eventType, data, lang, org) {
       lines.push(`${en ? "Discount" : "Remise"}: −${money(discount)}`);
     }
     lines.push(`${en ? "Total" : "Total"}: ${money(total)}`);
+    // VAT PHASE 1: price includes VAT — the VAT inside the total, only when THIS sale recorded it
+    const vatHere = saleVat(data, org);
+    if (vatHere) lines.push(`${vatLineLabel(org, vatHere.rate_bp, en ? "en" : "fr")}: ${money(vatHere.amount)}`);
     if (data.payment_status === "paid") {
       lines.push(`✅ ${en ? "PAID" : "PAYÉ"}: ${money(paid)}`);
     } else if (data.payment_status === "credit") {
@@ -774,6 +778,7 @@ function PaymentEventReceiptInner({ eventType, data, org, lang, onClose, onOutpu
       // date was recorded — the real saleDate above is untouched either way.
       soldDateNote: data.sold_date_note || null,
       soldDateNoteByName: data.sold_date_note_by_name || null,
+      vat: isBill ? null : saleVat(data, org),   // VAT PHASE 1 — null unless this sale recorded VAT
     };
   };
   const printThermal = (widthMm) => {
@@ -860,6 +865,7 @@ function PaymentEventReceiptInner({ eventType, data, org, lang, onClose, onOutpu
         downloadQrDataUrl: downloadQr || "",
         soldDateNote: data.sold_date_note || null, // MP-SOLD-DATE-NOTE
         soldDateNoteByName: data.sold_date_note_by_name || null,
+        vat: saleVat(data, org), // VAT PHASE 1
       }));
       return;
     }
@@ -1024,6 +1030,10 @@ function PaymentEventReceiptInner({ eventType, data, org, lang, onClose, onOutpu
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 24px" }}>
           <div style={{ background: "var(--bg-card)", borderRadius: 12, padding: 16, fontSize: 13 }}>
             <div style={{ fontWeight: 700, textAlign: "center", marginBottom: 6 }}>{org?.name || "Boutique"}</div>
+            {/* VAT PHASE 1: the shop's tax number, on a sale that recorded VAT */}
+            {eventType === "sale" && saleVat(data, org) && taxNumberLine(org, lang) && (
+              <div data-vat-taxno style={{ fontSize: 11, color: "var(--text-muted)", textAlign: "center", marginTop: -4, marginBottom: 6 }}>{taxNumberLine(org, lang)}</div>
+            )}
             {(data.customer_name || data.customer?.name) && (
               <div style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", marginBottom: 8 }}>
                 👤 {data.customer_name || data.customer?.name}

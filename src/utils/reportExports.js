@@ -85,3 +85,18 @@ export function buildSalesDetailRows(sales) {
   }
   return rows.length ? [SALES_DETAIL_HEADER, ...rows] : [];
 }
+
+// ── VAT (VAT PHASE 1) ───────────────────────────────────────────────────────
+// GET /reports/vat → { days: [{ date, sales_count, taxable, vat, returns_count, returns_vat, net_vat }], totals, rates }.
+// One row per day, then a TOTAL row. Header only when there is a row under it (same rule as above).
+export const VAT_HEADER = [
+  "Date", "Sales with VAT", "Taxable (VAT included)", "VAT collected", "Returns", "VAT given back", "Net VAT",
+];
+export function buildVatRows(report) {
+  const days = (report && report.days) || [];
+  const rows = days.map((d) => [d.date, d.sales_count, d.taxable, d.vat, d.returns_count, d.returns_vat, d.net_vat]);
+  if (!rows.length) return [];
+  const t = report.totals || {};
+  rows.push(["TOTAL", t.sales_count, t.taxable, t.vat, t.returns_count, t.returns_vat, t.net_vat]);
+  return [VAT_HEADER, ...rows];
+}

@@ -13,6 +13,7 @@
 
 import { advertLines, showDownloadQr, downloadQrCaptionLines, PLAY_STORE_URL } from "./receiptExtras";
 import { dmgShort } from "./damagedLabel"; // MP-DAMAGED-GOODS: one marker, all surfaces
+import { vatLineLabel, taxNumberLine } from "./vat"; // VAT PHASE 1
 
 const ESC = 0x1b, GS = 0x1d, LF = 0x0a;
 
@@ -144,6 +145,7 @@ export function buildSaleEscposBytes({
   codeStyle = "qr", // MP-RECEIPT-CODE-STYLE: 'barcode' | 'qr' | 'both'
   soldDateNote = "", soldDateNoteByName = "", // MP-SOLD-DATE-NOTE
   notPaidBanner = null, // PRINT BILL: printed bold, centred, under the letterhead
+  vat = null, // VAT PHASE 1: { rate_bp, amount } only when the sale recorded VAT — else this receipt is unchanged
 } = {}) {
   const en = lang === "en";
   const W = Number(widthMm) === 80 ? 48 : 32; // chars per line
@@ -165,6 +167,8 @@ export function buildSaleEscposBytes({
   if (addr) d.wrapped(addr);
   const tel = [org.phone, org.whatsapp_number].filter(Boolean).join(" / ");
   if (tel) d.line((en ? "Tel: " : "Tel: ") + tel);
+  // VAT PHASE 1 — "N°" would print as "N?" (the printer gets ASCII only): "No fiscal" on paper
+  if (vat && taxNumberLine(org, en ? "en" : "fr")) d.wrapped(taxNumberLine(org, en ? "en" : "fr").replace(/N°/g, "No"));
   if (Array.isArray(notPaidBanner) && notPaidBanner.length) {
     d.align("L").rule();
     d.align("C").bold(true);
@@ -192,6 +196,7 @@ export function buildSaleEscposBytes({
     d.cols(en ? "Discount" : "Remise", `-${money(disc)} ${sym}`);
   }
   d.bold(true).cols("TOTAL", `${money(total)} ${sym}`).bold(false);
+  if (vat) d.cols(vatLineLabel(org, vat.rate_bp, en ? "en" : "fr"), `${money(vat.amount)} ${sym}`);   // VAT PHASE 1 (inside the total)
   if (paid != null) d.cols(en ? "Paid" : "Paye", `${money(paid)} ${sym}`);
   if (balance != null && balance > 0) d.bold(true).cols(en ? "Balance due" : "Reste a payer", `${money(balance)} ${sym}`).bold(false);
   if (change > 0) d.cols(en ? "Change" : "Monnaie", `${money(change)} ${sym}`);
