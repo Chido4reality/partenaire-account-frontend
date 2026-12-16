@@ -23,7 +23,7 @@ import os from "node:os";
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, "..");
 const TEETH = process.env.VAT_FIT_TEETH || "";
 const MUT = {
-  1: [{ file: /src\/utils\/vat\.js$/, from: "  if (!tillVat(tax)) return null;\n  const bp", to: "  const bp" }],
+  1: [{ file: /src\/utils\/vat\.js$/, from: "  if (!tillVat(tax)) return null;\n  const bp = Number(tax.tax_rate_bp);", to: "  if (!tax) return null;\n  const bp = Number(tax.tax_rate_bp) || 1925;" }],   // shown with VAT OFF
   2: [{ file: /src\/pages\/POSPage\.jsx$/, from: "tax_rate_bp: vatNow ? vatNow.rate_bp : undefined,", to: "" }],
   3: [{ file: /src\/components\/settings\/TaxSettingsCard\.jsx$/, from: "    if (numberMissing) {", to: "    if (false) {" }],
   4: [{ file: /src\/utils\/reportExports\.js$/, from: "  rows.push([\"TOTAL\",", to: "  void ([\"TOTAL\"," }],
