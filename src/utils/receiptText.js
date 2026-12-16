@@ -22,6 +22,7 @@
 import { dmgShort, damagedLegend, hasDamaged } from "./damagedLabel";
 import { currencyShort } from "./currency";
 import { SHOP_TZ } from "./shopTime";
+import { saleVat, vatLineLabel, taxNumberLine } from "./vat"; // VAT PHASE 1
 
 const WIDTH = 35;
 
@@ -138,12 +139,13 @@ function fmtDateTime(lang, iso) {
 
 // ── Shared receipt frame ────────────────────────────────────────
 
-function pushHeader(L, org) {
+function pushHeader(L, org, taxNo = "") {
   L.push(repeat("═", WIDTH));
   L.push(centerLine(org?.name || "Boutique"));
   if (org?.address) L.push(centerLine(org.address));
   if (org?.city)    L.push(centerLine(org.city));
   if (org?.phone)   L.push(centerLine(`Tel: ${org.phone}`));
+  if (taxNo)        L.push(centerLine(taxNo));   // VAT PHASE 1: only on a sale that recorded VAT
   L.push(repeat("═", WIDTH));
 }
 
@@ -165,7 +167,7 @@ function pushFooter(L, org, lang) {
 
 // ── Per-event body sections ─────────────────────────────────────
 
-function bodySale(L, data, lang) {
+function bodySale(L, data, lang, org) {
   const en = lang === "en";
   const items = data.items || [];
   L.push(repeat("─", WIDTH));
@@ -194,6 +196,9 @@ function bodySale(L, data, lang) {
   const status  = data.payment_status;
   L.push(repeat("─", WIDTH));
   L.push(amountLine(en ? "TOTAL" : "TOTAL", total));
+  // VAT PHASE 1: price includes VAT — the VAT inside the total, only when THIS sale recorded it
+  const vat = saleVat(data, org);
+  if (vat) L.push(amountLine(vatLineLabel(org, vat.rate_bp, en ? "en" : "fr"), vat.amount));
   if (status === "paid") {
     const m = data.payment_method ? ` (${data.payment_method})` : "";
     L.push(amountLine(`${en ? "PAID" : "PAYÉ"}${m}`, paid));
@@ -357,7 +362,8 @@ export function buildMonospaceReceipt(eventType, data, lang, org) {
   const dateTime = fmtDateTime(lang, saleIso);
 
   const L = [];
-  pushHeader(L, org);
+  const vatSale = (eventType === "sale" || !TITLE_BY_TYPE[eventType]) ? saleVat(data, org) : null;   // VAT PHASE 1
+  pushHeader(L, org, vatSale ? taxNumberLine(org, en ? "en" : "fr") : "");
   L.push(kvLine(title, ref || ""));
   L.push(kvLine(en ? "Issued" : "Émis le", dateTime));
   if (data.cashier_name)  L.push(kvLine(en ? "Cashier" : "Caissier", data.cashier_name));
@@ -370,7 +376,7 @@ export function buildMonospaceReceipt(eventType, data, lang, org) {
     case "refund":          bodyRefund(L, data, lang);         break;
     case "void":            bodyVoid(L, data, lang);           break;
     case "sale":
-    default:                bodySale(L, data, lang);           break;
+    default:                bodySale(L, data, lang, org);      break;
   }
 
   // MP-SOLD-DATE-NOTE: a NOTE only — "Issued" above is the receipt's real

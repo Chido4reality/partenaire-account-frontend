@@ -24,6 +24,7 @@ import { useIsWarehouseMode } from "../utils/workMode"; // WAREHOUSE MODE
 import ChangePasswordCard from "../components/common/ChangePasswordCard"; // change my password
 import AppLockSettingsCard from "../components/AppLockSettingsCard"; // APP LOCK: owner setting + my fingerprint/face
 import SubscriptionReceiptsCard from "../components/common/SubscriptionReceiptsCard"; // STENAMO-RECEIPTS
+import TaxSettingsCard from "../components/settings/TaxSettingsCard"; // VAT PHASE 1
 
 const ROLES = [
   { value: "cashier",    en: "Cashier",    fr: "Caissier",     color: "#94a3b8" },
@@ -1767,6 +1768,9 @@ export default function SettingsPage() {
               </div>
             )}
           </div>
+
+          {/* VAT PHASE 1: Tax / VAT — its own card and its own Save (PUT /settings/tax), off by default */}
+          <TaxSettingsCard lang={lang} org={shopResp?.data || null} />
 
           {/* OWNER-PIN RETIRED (2026-10-16): the "Owner PIN" card wrote its digits into the
               owner's LOGIN password (pa_users.pin_hash). Nothing reads a separate PIN any more —

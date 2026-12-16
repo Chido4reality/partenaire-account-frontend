@@ -12,6 +12,8 @@ import { useLangStore, useSettingsStore, useAuthStore, useDraftCartStore } from 
 // Staff who attempt a sub-min price now get a toast.error explaining
 // why; the backend at sales.js:46-62 is the source of truth either way.
 import api from "../utils/api";
+import { cartVat, vatLineLabel } from "../utils/vat"; // VAT PHASE 1
+import { useTaxSettings } from "../utils/useTaxSettings"; // VAT PHASE 1
 import { genLocalId } from "../utils/pendingSync"; // PHASE-1 item 5: every debt payment carries an id
 import { useMyPermissions } from "../utils/useMyPermissions";
 import { useTicketSummary, ticketSummaryKey } from "../utils/useTicketSummary"; // MP-CASHIER-PHASE-1b
@@ -840,6 +842,8 @@ export default function POSPage({ embed = null } = {}) {
     staleTime: 300000
   });
   const orgSettings = orgData?.data || {};
+  // VAT PHASE 1: the shop's VAT setting (cached for offline) — the till shows the VAT inside the total
+  const taxSettings = useTaxSettings();
 
   // MP-DEBT-MODAL-OFFLINE (Issue 2): converted from useQuery to
   // useOfflineCachedQuery so the debt detail can serve cached data
@@ -1547,6 +1551,9 @@ export default function POSPage({ embed = null } = {}) {
   const totalDiscount   = lineDiscTotal + saleDiscAmount;
   const grossTotal      = grossProducts + debtAmt;                       // before any discount
   const total   = (subtotalAfterLines - saleDiscAmount) + debtAmt;       // NET — what the cashier collects
+  // VAT PHASE 1: price includes VAT — the total above is unchanged; this is the VAT inside the goods money
+  // (after every discount, old-debt lines excluded). null when VAT is off → the panel is exactly as before.
+  const vatNow  = cartVat(taxSettings, subtotalAfterLines - saleDiscAmount);
   const hasDebt = cart.some(i => i.product_id === "__DEBT__");
   // MP-DEBT-ONLY-PARTIAL-PAY-FIX: detect carts that contain ONLY debt
   // lines (legacy __DEBT__ invoice-settle, or new debt_payment line, or
@@ -1934,6 +1941,9 @@ export default function POSPage({ embed = null } = {}) {
         sold_date: soldDate || undefined,
         // MP-UNDO-TO-CART: link this re-checkout to the voided sale it replaces.
         replaces_sale_id: restoreFromIdRef.current || undefined,
+        // VAT PHASE 1: the rate this till showed (the server records the shop's setting and notes a difference).
+        // VAT off → undefined → the key is not sent at all.
+        tax_rate_bp: vatNow ? vatNow.rate_bp : undefined,
       };
 
       // MP-OFFLINE-WARNING-FALSE-POSITIVE: the SW used to intercept
@@ -2122,6 +2132,10 @@ export default function POSPage({ embed = null } = {}) {
           // gated on sale_number) silently rendered nothing. Spread
           // the actual sale row.
           ...(data?.data || data),
+          // VAT PHASE 1: an offline-queued sale has no server row yet — its receipt carries the VAT this till
+          // showed (the server records the setting in force when it was rung). Online: the server's own values.
+          ...((data?.data && "tax_mode" in data.data) || !vatNow ? {}
+            : { tax_mode: "included", tax_rate_bp: vatNow.rate_bp, tax_base: vatNow.base, tax_amount: vatNow.amount }),
           customer,
           items: cart,
           // MP-CART-INVOICE-PRODUCT-BUG: the legacy `hasDebt ? total
@@ -2944,6 +2958,23 @@ export default function POSPage({ embed = null } = {}) {
                 <div style={{ display: "flex", justifyContent: "space-between", color: "#34d399" }}>
                   <span>{lang === "en" ? "Discount" : "Remise"}</span><span>−{fmt(totalDiscount)}</span>
                 </div>
+              </div>
+            )}
+
+            {/* VAT PHASE 1: Subtotal · VAT (included) · old debt (no VAT) — the Total below is unchanged. VAT off → nothing. */}
+            {vatNow && (
+              <div data-vat-panel style={{ marginBottom: 8, fontSize: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "var(--text-muted)" }}>
+                  <span>{lang === "en" ? "Subtotal" : "Sous-total"}</span><span style={{ whiteSpace: "nowrap" }}>{fmt(vatNow.base)}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "var(--text-muted)" }}>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{vatLineLabel(taxSettings, vatNow.rate_bp, lang)}</span><span style={{ whiteSpace: "nowrap" }}>{fmt(vatNow.amount)}</span>
+                </div>
+                {debtAmt > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "var(--text-muted)" }}>
+                    <span>{lang === "en" ? "Old debt (no VAT)" : "Ancienne dette (sans TVA)"}</span><span style={{ whiteSpace: "nowrap" }}>{fmt(debtAmt)}</span>
+                  </div>
+                )}
               </div>
             )}
 
