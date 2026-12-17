@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import api from "../../utils/api";
 import { SHOP_TZ } from "../../utils/shopTime";
+import { publicLink } from "../../utils/publicUrl";
 
 const L = (lang, en, fr) => (lang === "en" ? en : fr);
 const btn = { padding: "8px 14px", borderRadius: 10, border: "1.5px solid rgba(148,163,184,.4)", background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 600 };
@@ -22,7 +23,9 @@ const errText = (lang, e) => {
   return L(lang, "No connection — try again.", "Pas de connexion — réessayez.");
 };
 const hhmm = (lang, iso) => { try { return new Date(iso).toLocaleTimeString(lang === "en" ? "en-GB" : "fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: SHOP_TZ }); } catch { return ""; } };
-export const guestOrderUrl = (code, tableId) => `${window.location.origin}/order/${code}${tableId ? `?t=${tableId}` : ""}`;
+// The PUBLIC site, fixed at build time — never this page's own address (https://localhost inside the Android app:
+// QR codes printed from the tablet pointed there, Peter 2026-12-17). See utils/publicUrl.js.
+export const guestOrderUrl = (code, tableId) => publicLink(`/order/${encodeURIComponent(code)}${tableId ? `?t=${encodeURIComponent(tableId)}` : ""}`);
 
 const STOP_Q = (lang) => L(lang, "Stop phone orders for this table? The guest's phone can no longer order. The tab stays open — take payment as usual.",
   "Arrêter les commandes par téléphone pour cette table ? Le téléphone du client ne peut plus commander. La note reste ouverte — encaissez comme d'habitude.");
