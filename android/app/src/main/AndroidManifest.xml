@@ -37,6 +37,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="pos.partenairedozie.com" />
+                <data android:host="book.stenamo.com" />
                 <data android:host="staging.stenamo.com" />
                 <data android:pathPrefix="/pay-return" />
             </intent-filter>
