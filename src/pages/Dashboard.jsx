@@ -304,7 +304,8 @@ export default function Dashboard() {
           <TileErrorBoundary name="stat-grid-2" fr={lang === 'fr'}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
             <StatCard icon="🛒" label={lang === 'en' ? "My sales today" : "Mes ventes aujourd'hui"}
               value={isLoading ? '...' : fmt(s.gross_sales || 0)}
-              sub={`${s.sale_count || 0} ${t('dashboard.transactions')}`}
+              /* VAT G0: sales are WITHOUT VAT; a day that recorded VAT shows the VAT-inclusive figure beside */
+              sub={`${s.sale_count || 0} ${t('dashboard.transactions')}${s.product_sales_incl_vat != null ? ` · ${lang === 'en' ? 'incl. VAT' : 'TTC'} ${fmt(s.product_sales_incl_vat)}` : ''}`}
               color="var(--brand-light)" onClick={() => navigate('/reports')} />
             <StatCard icon="💵" label={t('dashboard.cashCollected')}
               value={isLoading ? '...' : fmt(s.cash_collected || 0)}
@@ -330,7 +331,7 @@ export default function Dashboard() {
             <StatCard icon="📊" label={t('dashboard.todaySales')}
               value={isLoading ? '...' : fmt(s.gross_sales || 0)}
               /* LAUNCH-BATCH-2b: refunds on their own line — the profit tile is after them */
-              sub={`${s.sale_count || 0} ${t('dashboard.transactions')}${Number(s.total_refunds) > 0 ? ` · ${lang === 'en' ? 'refunds' : 'remb.'} ${fmt(s.total_refunds)}` : ''}`}
+              sub={`${s.sale_count || 0} ${t('dashboard.transactions')}${s.product_sales_incl_vat != null ? ` · ${lang === 'en' ? 'incl. VAT' : 'TTC'} ${fmt(s.product_sales_incl_vat)}` : ''}${Number(s.total_refunds) > 0 ? ` · ${lang === 'en' ? 'refunds' : 'remb.'} ${fmt(s.total_refunds)}` : ''}`}
               color="var(--brand-light)" onClick={() => navigate('/reports')} />
             <StatCard icon="💵" label={t('dashboard.cashCollected')}
               value={isLoading ? '...' : fmt(s.cash_collected || 0)}

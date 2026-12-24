@@ -1611,7 +1611,7 @@ export default function POSPage({ embed = null } = {}) {
   // ["current-shift", locId] drawer math (cash_sales_received +
   // expected_drawer), so the ActiveShiftIndicator + DrawerDashboardCard
   // reflect the new sale's contribution without waiting for sync.
-  const seedAfterOfflineSale = ({ saleId, saleNumber, items, payMethodArg, paidArg, totalArg, balanceArg, paymentStatusArg, customerArg, locIdArg }) => {
+  const seedAfterOfflineSale = ({ saleId, saleNumber, items, payMethodArg, paidArg, totalArg, balanceArg, paymentStatusArg, customerArg, locIdArg, vatArg = 0 }) => {
     // ── 1. Stock decrement (stock / stock-all / stock-alerts / pos-products)
     const productLines = items.filter(i =>
       i.product_id && i.product_id !== "__DEBT__" && i.product_id !== "__DEBT_PAYMENT__" && i.type !== "debt_payment");
@@ -1701,7 +1701,7 @@ export default function POSPage({ embed = null } = {}) {
         const creditBump = balanceArg > 0 ? Number(balanceArg) || 0 : 0;
         const next = {
           ...s,
-          gross_sales:    (Number(s.gross_sales)    || 0) + (Number(totalArg) || 0),
+          gross_sales:    (Number(s.gross_sales)    || 0) + (Number(totalArg) || 0) - (Number(vatArg) || 0),
           sale_count:     (Number(s.sale_count)     || 0) + 1,
           cash_collected: (Number(s.cash_collected) || 0) + cashBump,
           credit_sales:   (Number(s.credit_sales)   || 0) + creditBump,
@@ -2187,6 +2187,7 @@ export default function POSPage({ embed = null } = {}) {
             paymentStatusArg: paymentStatus,
             customerArg:  customer,
             locIdArg:     selectedLocation?.id,
+            vatArg:       vatNow ? vatNow.amount : 0,   // VAT G0: Sales are shown WITHOUT VAT
           });
         }
       }
